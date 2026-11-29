@@ -11,6 +11,7 @@ export type CustomerOrder = {
   feeProposal?: import("./feeService").FeeProposal | null;
   assignmentStatus?: "available" | "assigned" | "completed"; assignedWorkerId?: string | null;
   id: string; customerId: string; customerName: string; customerPhone?: string; address: string;
+  customerNote?: string;
   completedAt?: Timestamp | null;
   statusUpdatedAt?: Timestamp | null;
   cancellation?: { reason: string; by: string; role: "worker" | "admin"; name: string; at: Timestamp | null };

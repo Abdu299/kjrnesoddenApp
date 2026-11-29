@@ -361,10 +361,16 @@ service cloud.firestore {
         getAfter(path).data.cancellation.by == request.auth.uid;
     }
 
+    function validCustomerNote(data) {
+      let note = data.get('customerNote', '');
+      return note is string && note.size() <= 500;
+    }
+
     match /orderGroups/{orderId} {
       allow create: if isCustomer() &&
         request.resource.data.keys().hasAll(['customerId', 'customerName', 'customerPhone', 'address', 'coordinates', 'items', 'totalPrice', 'deliveryFee', 'status', 'createdAt', 'statusUpdatedAt']) &&
-        request.resource.data.keys().hasOnly(['customerId', 'customerName', 'customerPhone', 'address', 'coordinates', 'items', 'totalPrice', 'deliveryFee', 'status', 'createdAt', 'statusUpdatedAt', 'assignmentStatus', 'assignedWorkerId']) &&
+        request.resource.data.keys().hasOnly(['customerId', 'customerName', 'customerPhone', 'address', 'coordinates', 'items', 'totalPrice', 'deliveryFee', 'status', 'createdAt', 'statusUpdatedAt', 'assignmentStatus', 'assignedWorkerId', 'customerNote']) &&
+        validCustomerNote(request.resource.data) &&
         (!request.resource.data.keys().hasAny(['assignmentStatus', 'assignedWorkerId']) || (request.resource.data.assignmentStatus == 'available' && request.resource.data.assignedWorkerId == null)) &&
         request.resource.data.customerId == request.auth.uid &&
         request.resource.data.customerName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name &&
@@ -407,7 +413,7 @@ service cloud.firestore {
     }
 
     match /restaurantRequests/{requestId} {
-      allow create: if isCustomer() && validOrderDelivery(request.resource.data) &&
+      allow create: if isCustomer() && validOrderDelivery(request.resource.data) && validCustomerNote(request.resource.data) &&
         request.resource.data.customerId == request.auth.uid &&
         request.resource.data.customerName ==
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name &&
@@ -433,7 +439,7 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           "orderGroupId", "restaurantId", "restaurantName", "customerId",
           "customerName", "customerPhone", "items", "subtotal",
-          "status", "createdAt", "completedAt", "delivery"
+          "status", "createdAt", "completedAt", "delivery", "customerNote"
         ]) &&
         exists(/databases/$(database)/documents/restaurants/$(request.resource.data.restaurantId)) &&
         get(/databases/$(database)/documents/restaurants/$(request.resource.data.restaurantId)).data.active == true;

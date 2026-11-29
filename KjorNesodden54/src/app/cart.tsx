@@ -1,16 +1,18 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { useDeliveryEstimate } from "../hooks/use-delivery-estimate";
 import { areaName } from "../services/deliveryPricing";
 import { prepareCartDelivery, type CheckoutDeliveryQuote } from "../services/orderService";
 import { useThemedStyles } from "../context/ThemeContext";
 import type { AppThemeColors } from "../constants/app-theme";
 import {
+  useEffect,
   useState,
 } from "react";
 
 import {
   Modal,
   SafeAreaView,
-  ScrollView,
+  TextInput,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -33,6 +35,7 @@ import {
 } from "../context/AuthContext";
 
 import {
+  ORDER_NOTE_LIMIT,
   submitCartOrder,
 } from "../services/orderService";
 
@@ -105,6 +108,10 @@ export default function CartScreen() {
   const [showOrderConfirmation, setShowOrderConfirmation] = useState(false);
   const [showLoginConfirmation, setShowLoginConfirmation] = useState(false);
   const [orderError, setOrderError] = useState("");
+  const [customerNote, setCustomerNote] = useState("");
+  useEffect(() => {
+    if (items.length === 0) setCustomerNote("");
+  }, [items.length]);
 
   // ==================================================
   // SPLIT CART
@@ -219,12 +226,14 @@ export default function CartScreen() {
         await submitCartOrder(
           items,
           totalPrice,
-          confirmedDeliveryQuote ?? undefined
+          confirmedDeliveryQuote ?? undefined,
+          customerNote
         );
 
 
         // Only clear after successful submission
         clearCart();
+        setCustomerNote("");
 
 
         router.replace("/");
@@ -475,7 +484,8 @@ export default function CartScreen() {
 
       {/* CONTENT */}
 
-      <ScrollView
+      <KeyboardScrollView
+        keyboardShouldPersistTaps="handled"
         style={
           styles.scroll
         }
@@ -887,6 +897,22 @@ export default function CartScreen() {
         )}
 
 
+        <View style={styles.noteSection}>
+          <Text style={styles.noteLabel}>Beskjed til bestillingen (valgfritt)</Text>
+          <TextInput
+            accessibilityLabel="Beskjed til bestillingen"
+            multiline
+            editable={!submittingOrder}
+            maxLength={ORDER_NOTE_LIMIT}
+            value={customerNote}
+            onChangeText={setCustomerNote}
+            placeholder="F.eks. ring når du er fremme"
+            placeholderTextColor={colors.textMuted}
+            style={styles.noteInput}
+          />
+          <Text style={styles.noteHelper}>Beskjeden følger bestillingen til restaurantene og sjåføren.</Text>
+        </View>
+
         {/* INFO */}
 
         <View
@@ -908,7 +934,7 @@ export default function CartScreen() {
             Du kan ha produkter fra flere restauranter og frie bestillinger i samme handlekurv.
           </Text>
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
 
 
       {/* ==================================================
@@ -1537,6 +1563,14 @@ const createStyles = (colors: AppThemeColors) =>
       color: colors.textMuted,
       fontSize: 12,
       lineHeight: 18,
+    },
+
+    noteSection: { marginVertical: 14, gap: 8 },
+    noteHelper: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+    noteLabel: { fontSize: 16, fontWeight: "700", color: colors.text },
+    noteInput: {
+      minHeight: 88, padding: 12, borderWidth: 1, borderColor: colors.border,
+      borderRadius: 12, backgroundColor: colors.surface, color: colors.text, textAlignVertical: "top",
     },
 
     multiRestaurantInfo: {
