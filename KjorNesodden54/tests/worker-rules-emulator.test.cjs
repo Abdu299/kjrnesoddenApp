@@ -250,3 +250,30 @@ test('admin deletes a closed order and matching app records without deleting unr
     }
   });
 });
+
+test('assigned worker can update all forward statuses and confirm with a customer notice', async () => {
+  const fs = require('firebase/firestore');
+  await env.withSecurityRulesDisabled(ctx => fs.setDoc(doc(ctx.firestore(), 'orderGroups/worker-progress'), {
+    customerId: 'customer', assignedWorkerId: 'b', assignmentStatus: 'assigned', status: 'placed', deliveryFee: 100,
+  }));
+  const driver = env.authenticatedContext('b').firestore();
+  const other = env.authenticatedContext('inactive').firestore();
+  const change = status => ({ status, statusUpdatedAt: serverTimestamp() });
+  const ref = doc(driver, 'orderGroups/worker-progress');
+  await assertFails(updateDoc(doc(other, 'orderGroups/worker-progress'), change('confirmed')));
+  await assertSucceeds(runTransaction(driver, async tx => {
+    await tx.get(ref);
+    tx.update(ref, change('confirmed'));
+    tx.set(doc(driver, 'users/customer/notifications/worker-confirmed'), {
+      orderId: 'worker-progress', title: 'Bestillingen er bekreftet', event: 'confirmed',
+      createdAt: serverTimestamp(), read: false, pushState: 'pending',
+    });
+  }));
+  await assertSucceeds(updateDoc(ref, change('preparing')));
+  await assertSucceeds(updateDoc(ref, change('ready')));
+  await assertSucceeds(updateDoc(ref, change('picked_up')));
+  await assertSucceeds(updateDoc(ref, change('on_the_way')));
+  await assertFails(updateDoc(ref, change('ready')));
+  const customer = env.authenticatedContext('customer').firestore();
+  assert.equal((await getDoc(doc(customer, 'orderGroups/worker-progress'))).data().status, 'on_the_way');
+});

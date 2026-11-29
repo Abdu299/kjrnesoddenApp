@@ -11,7 +11,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useAppTheme } from "../../context/ThemeContext";
 import { ORDER_STAGE_LABELS } from "../../services/customerOrders";
 import { db } from "../../services/firebase";
-import { advanceDelivery, isActiveWorkerOrder, takeOrder, type WorkerOrder } from "../../services/workerService";
+import { advanceDelivery, getWorkerStatusOptions, isActiveWorkerOrder, takeOrder, workerDeliveryFeeBlocked, workerStageNeedsFee, type WorkerOrder } from "../../services/workerService";
 
 export default function WorkerOrderPage() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
@@ -37,7 +37,8 @@ export default function WorkerOrderPage() {
   const ownsOrder = order?.assignedWorkerId === user.uid;
   const active = !!order && ownsOrder && isActiveWorkerOrder(order);
   const available = order?.assignmentStatus === "available" && !["cancelled", "delivered"].includes(order.status);
-  const blocked = order?.deliveryFee == null || ["pending", "declined"].includes(order.feeProposal?.status ?? "");
+  const blocked = !!order && workerDeliveryFeeBlocked(order);
+  const statusOptions = active ? getWorkerStatusOptions(order.status).filter(stage => stage !== "delivered") : [];
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try { await action(); }
@@ -65,12 +66,25 @@ export default function WorkerOrderPage() {
           {order.completedAt && <Text style={{ color: colors.textMuted }}>Levert {order.completedAt.toDate().toLocaleString("nb-NO")}</Text>}
         </View>
         {available && button("Ta oppdrag", () => void run(() => takeOrder(order.id)), busy)}
+        {active && statusOptions.length > 0 && <View style={{ gap: 8 }}>
+          <Text style={{ color: colors.text, fontWeight: "700" }}>Oppdater status</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {statusOptions.map(stage => {
+              const disabled = busy || (blocked && workerStageNeedsFee(stage));
+              return <Pressable key={stage} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+                onPress={() => void run(() => advanceDelivery(order.id, stage))}
+                style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primarySoft, opacity: disabled ? 0.5 : 1 }}>
+                <Text style={{ color: colors.primary, fontWeight: "700" }}>{ORDER_STAGE_LABELS[stage]}</Text>
+              </Pressable>;
+            })}
+          </View>
+        </View>}
         {active && button("Ferdig", () => void run(async () => {
           await advanceDelivery(order.id, "delivered");
           router.navigate("/");
         }), busy || blocked)}
         <OrderCancellation order={order} />
-        {active && blocked && <Text style={{ color: colors.danger }}>Avklar leveringsprisen før du kan avslutte oppdraget.</Text>}
+        {active && blocked && <Text style={{ color: colors.danger }}>Avklar leveringsprisen før du kan velge Hentet, På vei eller Ferdig.</Text>}
         <WorkerOrderDetails key={order.id} order={order} canCall={active} showEstimate={active || available} />
         {active && <FeePanel orderId={order.id} fee={order.deliveryFee} proposal={order.feeProposal}
           canPropose={!["picked_up", "on_the_way"].includes(order.status)} isCustomer={false} />}
