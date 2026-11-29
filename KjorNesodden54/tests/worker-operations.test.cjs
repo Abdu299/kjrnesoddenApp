@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const load = require('./load-typescript.cjs');
 function setup(status = 'ready') {
   const auth = { currentUser: { uid: 'worker-a' } };
-  let order = { assignmentStatus: 'available', assignedWorkerId: null, status };
+  let order = { assignmentStatus: 'available', assignedWorkerId: null, deliveryFee: 100, status };
   const db = {}; let chain = Promise.resolve();
   const firestore = {
     collection: (_db, ...path) => ({ path }), doc: (_db, collection, id) => ({ collection, id }), serverTimestamp: () => 'server-time',
@@ -35,4 +35,17 @@ test('only the assigned worker can finish directly from received', async () => {
   assert.equal(app.read().assignmentStatus, 'completed');
   assert.equal(app.read().completedAt, 'server-time');
   assert.equal(app.isActiveWorkerOrder(app.read()), false);
+});
+
+
+test('driver can update any forward stage for an assigned order without reverting it', async () => {
+  const app = setup('placed');
+  await app.takeOrder('order');
+  await app.advanceDelivery('order', 'confirmed');
+  await app.advanceDelivery('order', 'preparing');
+  await app.advanceDelivery('order', 'ready');
+  await app.advanceDelivery('order', 'on_the_way');
+  await assert.rejects(app.advanceDelivery('order', 'picked_up'), /Statusen er endret/);
+  assert.equal(app.read().status, 'on_the_way');
+  assert.equal(app.isActiveWorkerOrder(app.read()), true);
 });

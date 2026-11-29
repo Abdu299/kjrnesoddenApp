@@ -8,6 +8,27 @@ export type WorkerOrder = CustomerOrder & { assignmentStatus: "available" | "ass
 export const isActiveWorkerOrder = (order: WorkerOrder) =>
   order.assignmentStatus === "assigned" && !["cancelled", "delivered"].includes(order.status);
 
+const workerStages = ["placed", "confirmed", "preparing", "ready", "picked_up", "on_the_way", "delivered"] as const;
+
+export function getWorkerStatusOptions(status: OrderStage): OrderStage[] {
+  const index = workerStages.findIndex(stage => stage === status);
+  return index < 0 ? [] : workerStages.slice(index + 1);
+}
+
+export function workerDeliveryFeeBlocked(order: Pick<WorkerOrder, "deliveryFee" | "feeProposal">) {
+  return order.deliveryFee == null || ["pending", "declined"].includes(order.feeProposal?.status ?? "");
+}
+
+export const workerStageNeedsFee = (stage: OrderStage) =>
+  stage === "picked_up" || stage === "on_the_way" || stage === "delivered";
+
+const workerStatusNotices: Partial<Record<OrderStage, string>> = {
+  confirmed: "Bestillingen er bekreftet",
+  picked_up: "Bestillingen er hentet",
+  on_the_way: "Bestillingen er på vei",
+  delivered: "Bestillingen er levert",
+};
+
 export type WorkerAccount = { id: string; name: string; email: string; active: boolean };
 
 export async function createWorkerAccount(name: string, email: string, password: string) {
@@ -61,23 +82,25 @@ export async function takeOrder(id: string) {
 }
 export async function advanceDelivery(id: string, next: OrderStage) {
   const uid = auth.currentUser?.uid; if (!uid) throw new Error("Logg inn på nytt.");
-  const previous: Partial<Record<OrderStage, string[]>> = {
-    picked_up: ["ready"],
-    on_the_way: ["picked_up"],
-    delivered: ["placed", "confirmed", "preparing", "ready", "picked_up", "on_the_way"],
-  };
-  const allowedStages = previous[next];
-  if (!allowedStages) throw new Error("Ugyldig status.");
+  if (!getWorkerStatusOptions("placed").includes(next)) throw new Error("Ugyldig status.");
   await runTransaction(db, async transaction => {
     const ref = doc(db, "orderGroups", id); const snap = await transaction.get(ref);
     if (!snap.exists()) throw new Error("Bestillingen finnes ikke.");
     const data = snap.data();
     if (data.assignedWorkerId !== uid) throw new Error("Oppdraget er ikke tildelt deg.");
     if (data.status === next) return;
-    if (data.assignmentStatus !== "assigned" || !allowedStages.includes(data.status)) throw new Error("Statusen er endret. Oppdater oppdraget.");
-    transaction.update(ref, { status: next, statusUpdatedAt: serverTimestamp(), ...(next === "delivered" ? { assignmentStatus: "completed", completedAt: serverTimestamp() } : {}) });
-    const titles = { picked_up: "Bestillingen er hentet", on_the_way: "Bestillingen er på vei", delivered: "Bestillingen er levert" };
-    transaction.set(doc(collection(db, "users", data.customerId, "notifications")), { title: titles[next as keyof typeof titles], orderId: id, createdAt: serverTimestamp(), read: false, pushState: "pending", event: next });
+    if (data.assignmentStatus !== "assigned" || !getWorkerStatusOptions(data.status).includes(next)) throw new Error("Statusen er endret. Oppdater oppdraget.");
+    if (workerStageNeedsFee(next) && workerDeliveryFeeBlocked(data as WorkerOrder)) {
+      throw new Error("Avklar leveringsprisen før du oppdaterer leveringen.");
+    }
+    transaction.update(ref, {
+      status: next, statusUpdatedAt: serverTimestamp(),
+      ...(next === "delivered" ? { assignmentStatus: "completed", completedAt: serverTimestamp() } : {}),
+    });
+    const title = workerStatusNotices[next];
+    if (title) transaction.set(doc(collection(db, "users", data.customerId, "notifications")), {
+      title, orderId: id, createdAt: serverTimestamp(), read: false, pushState: "pending", event: next,
+    });
   });
 }
 

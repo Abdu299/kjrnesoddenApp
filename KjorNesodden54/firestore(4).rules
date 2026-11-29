@@ -273,7 +273,7 @@ service cloud.firestore {
           (isActiveWorker() && request.resource.data.event == 'assigned' &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.get('assignedWorkerId', null) == null &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.assignedWorkerId == request.auth.uid) ||
-          (isActiveWorker() && request.resource.data.event in ['picked_up','on_the_way','delivered','cancelled'] &&
+          (isActiveWorker() && request.resource.data.event in ['confirmed','picked_up','on_the_way','delivered','cancelled'] &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.assignedWorkerId == request.auth.uid &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status != request.resource.data.event &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status == request.resource.data.event) ||
@@ -341,6 +341,15 @@ service cloud.firestore {
         order.get('assignmentStatus', '') == 'assigned';
     }
 
+    function workerProgressesOrder(before, after) {
+      let stages = { 'placed': 0, 'confirmed': 1, 'preparing': 2, 'ready': 3, 'picked_up': 4, 'on_the_way': 5 };
+      let from = stages.get(before.status, -1);
+      let to = stages.get(after.status, -1);
+      return from >= 0 && to > from && (to < 4 || feeAllowsDispatch(before)) &&
+        after.statusUpdatedAt == request.time &&
+        after.diff(before).affectedKeys().hasOnly(['status', 'statusUpdatedAt']);
+    }
+
     function validCancellation(before, after) {
       let actor = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       let cancel = after.cancellation;
@@ -401,10 +410,7 @@ service cloud.firestore {
         (isActiveWorker() && resource.data.get('assignmentStatus', '') == 'available' && resource.data.get('assignedWorkerId', null) == null &&
           !(resource.data.status in ['delivered', 'cancelled']) && request.resource.data.assignedWorkerId == request.auth.uid && request.resource.data.assignmentStatus == 'assigned' &&
           request.resource.data.assignedAt == request.time && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignmentStatus', 'assignedWorkerId', 'assignedAt'])) ||
-        (isActiveWorker() && feeAllowsDispatch(resource.data) && resource.data.assignedWorkerId == request.auth.uid && resource.data.assignmentStatus == 'assigned' &&
-          request.resource.data.statusUpdatedAt == request.time &&
-          ((resource.data.status == 'ready' && request.resource.data.status == 'picked_up') || (resource.data.status == 'picked_up' && request.resource.data.status == 'on_the_way')) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusUpdatedAt'])) ||
+        (workerOwnsOrder(resource.data) && workerProgressesOrder(resource.data, request.resource.data)) ||
         (isActiveWorker() && feeAllowsDispatch(resource.data) && resource.data.assignedWorkerId == request.auth.uid && resource.data.assignmentStatus == 'assigned' &&
           resource.data.status in ['placed', 'confirmed', 'preparing', 'ready', 'picked_up', 'on_the_way'] && request.resource.data.status == 'delivered' && request.resource.data.assignmentStatus == 'completed' &&
           request.resource.data.statusUpdatedAt == request.time && request.resource.data.completedAt == request.time &&
