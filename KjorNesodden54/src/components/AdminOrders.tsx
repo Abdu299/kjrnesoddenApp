@@ -137,7 +137,7 @@ export default function AdminOrders({ view = "active" }: { view?: keyof typeof v
             {item.quantity} × {item.productName} · {item.restaurantName}{item.customRequest ? `\n${item.customRequest}` : ""}
           </Text>)}
           <Text style={{ color: colors.textSecondary }}>Varer: {money.format(order.totalPrice)} · Levering: {order.deliveryFee == null ? "avtales" : money.format(order.deliveryFee)}</Text>
-          <FeePanel orderId={order.id} fee={order.deliveryFee} proposal={order.feeProposal} canPropose={!history && stageIndex >= 0 && stageIndex < ORDER_STAGES.indexOf("picked_up")} isCustomer={false} />
+          <FeePanel orderId={order.id} fee={order.deliveryFee} proposal={order.feeProposal} canPropose={!history && stageIndex >= 0 && stageIndex < ORDER_STAGES.indexOf("picked_up")} approvalRole={history ? undefined : "admin"} />
           {!history && canRelease && <Pressable accessibilityRole="button" disabled={!!busy} onPress={() => ask("Frigi oppdrag?", "Oppdraget blir tilgjengelig for andre sjåfører.", "Frigi", () => void change(order.id, () => releaseAssignedOrder(order.id)))}>
             <Text style={[styles.buttonText, { color: colors.primary }]}>Frigi oppdrag</Text>
           </Pressable>}

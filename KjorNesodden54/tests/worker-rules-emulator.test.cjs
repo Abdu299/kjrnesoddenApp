@@ -346,3 +346,61 @@ test('only admins can queue or read broadcasts and clients cannot write delivery
   const scheduledFor = new Date('2099-01-01');
   await assertSucceeds(setDoc(ref(admin, 'later'), { ...data, scheduledFor, nextRunAt: scheduledFor }));
 });
+
+test('admins can confirm an initial fee or a price change, with history and a customer notice', async () => {
+  const firestore = require('firebase/firestore');
+  const { compileFunction } = require('node:vm');
+  const ts = require('typescript');
+  const { outputText } = ts.transpileModule(readFileSync('src/services/feeService.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  // Firestore validates plain objects against the current JavaScript realm.
+  const loadService = compileFunction(outputText, ['exports', 'require']);
+  const admin = env.authenticatedContext('admin').firestore();
+  const customer = env.authenticatedContext('customer').firestore();
+  const worker = env.authenticatedContext('b').firestore();
+  function feeService(db, uid) {
+    const service = {};
+    const dependencies = {
+      'firebase/firestore': firestore, './firebase': { db, auth: { currentUser: { uid } } },
+    };
+    loadService(service, name => dependencies[name]);
+    return service;
+  }
+
+  for (const previousFee of [null, 150]) {
+    const orderId = previousFee === null ? 'admin-first-fee' : 'admin-change-fee';
+    const order = db => doc(db, 'orderGroups', orderId);
+    await env.withSecurityRulesDisabled(ctx => firestore.setDoc(order(ctx.firestore()), {
+      customerId: 'customer', status: 'ready', deliveryFee: previousFee,
+      assignmentStatus: 'assigned', assignedWorkerId: 'b',
+    }));
+    await assertSucceeds(feeService(worker, 'b').proposeFee(orderId, 200, 'Avtalt leveringspris'));
+    const { feeProposal } = (await getDoc(order(admin))).data();
+    const response = {
+      status: 'approved', respondedAt: serverTimestamp(), respondedBy: 'admin', respondedByRole: 'admin',
+    };
+    await assertFails(updateDoc(order(admin), { deliveryFee: 201, feeProposal: { ...feeProposal, ...response } }));
+    await assertFails(firestore.setDoc(doc(admin, 'users/customer/notifications/forged-admin-fee'), {
+      title: 'Leveringsprisen er bekreftet av KjørNesodden', orderId,
+      createdAt: serverTimestamp(), read: false, pushState: 'pending', event: 'fee_approved',
+    }));
+    await assertFails(feeService(worker, 'b').respondFee(orderId, feeProposal.id, true, 'admin'));
+    await assertFails(feeService(customer, 'customer').respondFee(orderId, feeProposal.id, true, 'admin'));
+
+    await assertSucceeds(feeService(admin, 'admin').respondFee(orderId, feeProposal.id, true, 'admin'));
+    await assertSucceeds(feeService(admin, 'admin').respondFee(orderId, feeProposal.id, true, 'admin'));
+    const saved = (await getDoc(order(customer))).data();
+    const history = (await getDoc(doc(order(admin), 'feeHistory', feeProposal.id))).data();
+    assert.equal(saved.deliveryFee, 200);
+    assert.equal(saved.feeProposal.previousFee, previousFee);
+    assert.equal(saved.feeProposal.status, 'approved');
+    assert.equal(saved.feeProposal.respondedBy, 'admin');
+    assert.equal(saved.feeProposal.respondedByRole, 'admin');
+    assert.deepEqual(history, saved.feeProposal);
+    const notices = await getDocs(query(collection(customer, 'users/customer/notifications'),
+      where('orderId', '==', orderId), where('event', '==', 'fee_approved')));
+    assert.equal(notices.size, 1);
+    await assertSucceeds(updateDoc(order(worker), { status: 'picked_up', statusUpdatedAt: serverTimestamp() }));
+  }
+});

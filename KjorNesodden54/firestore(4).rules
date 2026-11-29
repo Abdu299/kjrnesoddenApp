@@ -293,6 +293,18 @@ service cloud.firestore {
       return isAdmin() && closedHistoryOrder(get(path).data) && !existsAfter(path);
     }
 
+    function adminFeeApprovalNotice(orderId) {
+      let path = /databases/$(database)/documents/orderGroups/$(orderId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return isAdmin() && before.feeProposal.status == 'pending' &&
+        after.feeProposal.id == before.feeProposal.id &&
+        after.feeProposal.status == 'approved' &&
+        after.feeProposal.respondedByRole == 'admin' &&
+        after.feeProposal.respondedBy == request.auth.uid &&
+        after.feeProposal.respondedAt == request.time;
+    }
+
     match /users/{userId}/notifications/{notificationId} {
       allow read: if signedIn() && (request.auth.uid == userId ||
         (isAdmin() && resource.data.get('orderId', null) is string &&
@@ -305,6 +317,7 @@ service cloud.firestore {
         request.resource.data.orderId is string && request.resource.data.createdAt == request.time && request.resource.data.read == false && request.resource.data.pushState == 'pending' &&
         get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.customerId == userId &&
         (
+          (request.resource.data.event == 'fee_approved' && adminFeeApprovalNotice(request.resource.data.orderId)) ||
           (isAdmin() && request.resource.data.event in ['placed','confirmed','preparing','ready','picked_up','on_the_way','delivered','cancelled'] &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status != request.resource.data.event &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status == request.resource.data.event) ||
@@ -328,7 +341,8 @@ service cloud.firestore {
          (request.resource.data.event == 'on_the_way' && request.resource.data.title == 'Bestillingen er på vei') ||
          (request.resource.data.event == 'delivered' && request.resource.data.title == 'Bestillingen er levert') ||
          (request.resource.data.event == 'assigned' && request.resource.data.title == 'En sjåfør har tatt oppdraget') ||
-         (request.resource.data.event == 'fee' && request.resource.data.title == 'Du har fått et nytt leveringsprisforslag'));
+         (request.resource.data.event == 'fee' && request.resource.data.title == 'Du har fått et nytt leveringsprisforslag') ||
+         (request.resource.data.event == 'fee_approved' && request.resource.data.title == 'Leveringsprisen er bekreftet av KjørNesodden'));
       allow delete: if resource.data.get('orderId', null) is string &&
         historyOrderBeingDeleted(resource.data.orderId) &&
         get(/databases/$(database)/documents/orderGroups/$(resource.data.orderId)).data.customerId == userId;
@@ -354,14 +368,19 @@ service cloud.firestore {
         p.proposedBy == request.auth.uid && p.status == 'pending' && p.proposedAt == request.time &&
         getAfter(/databases/$(database)/documents/orderGroups/$(orderId)/feeHistory/$(p.id)).data == p;
     }
+    function canRespondToFee(order, proposal) {
+      return (isCustomer() && order.customerId == request.auth.uid && proposal.get('respondedByRole', null) == null) ||
+        (isAdmin() && proposal.status == 'approved' && proposal.respondedByRole == 'admin');
+    }
+
     function validFeeResponse(before, after, orderId) {
       let old = before.feeProposal;
       let p = after.feeProposal;
-      return isCustomer() && before.customerId == request.auth.uid && !(before.status in ['delivered','cancelled']) &&
-        old.status == 'pending' && p.diff(old).affectedKeys().hasOnly(['status','respondedAt','respondedBy']) &&
+      return old.status == 'pending' && canRespondToFee(before, p) && !(before.status in ['delivered','cancelled']) &&
+        p.diff(old).affectedKeys().hasOnly(['status','respondedAt','respondedBy','respondedByRole']) &&
         p.status in ['approved','declined'] && p.respondedAt == request.time && p.respondedBy == request.auth.uid &&
         after.diff(before).affectedKeys().hasOnly(['feeProposal','deliveryFee']) &&
-        after.deliveryFee == (p.status == 'approved' ? p.proposedFee : before.deliveryFee) &&
+        after.get('deliveryFee', null) == (p.status == 'approved' ? p.proposedFee : before.get('deliveryFee', null)) &&
         getAfter(/databases/$(database)/documents/orderGroups/$(orderId)/feeHistory/$(p.id)).data == p;
     }
 
@@ -371,9 +390,10 @@ service cloud.firestore {
       allow create: if signedIn() && !exists(/databases/$(database)/documents/orderGroups/$(orderId)/feeHistory/$(proposalId)) &&
         getAfter(/databases/$(database)/documents/orderGroups/$(orderId)).data.feeProposal == request.resource.data &&
         request.resource.data.id == proposalId && request.resource.data.proposedBy == request.auth.uid && request.resource.data.status == 'pending';
-      allow update: if isCustomer() && get(/databases/$(database)/documents/orderGroups/$(orderId)).data.customerId == request.auth.uid &&
+      allow update: if resource.data.status == 'pending' &&
+        canRespondToFee(get(/databases/$(database)/documents/orderGroups/$(orderId)).data, request.resource.data) &&
         getAfter(/databases/$(database)/documents/orderGroups/$(orderId)).data.feeProposal == request.resource.data &&
-        resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','respondedAt','respondedBy']);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','respondedAt','respondedBy','respondedByRole']);
       allow delete: if historyOrderBeingDeleted(orderId);
     }
 
