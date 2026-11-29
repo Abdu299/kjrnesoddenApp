@@ -7,6 +7,16 @@ export const ORDER_STAGE_LABELS: Record<OrderStage, string> = {
   placed: "Mottatt", confirmed: "Bekreftet", preparing: "Tilberedes", ready: "Klar for henting",
   picked_up: "Hentet", on_the_way: "På vei", delivered: "Levert", cancelled: "Kansellert",
 };
+export const ORDER_STATUS_NOTICE_TITLES: Record<OrderStage, string> = {
+  placed: "Bestillingen er mottatt",
+  confirmed: "Bestillingen er bekreftet",
+  preparing: "Bestillingen tilberedes",
+  ready: "Bestillingen er klar for henting",
+  picked_up: "Bestillingen er hentet",
+  on_the_way: "Bestillingen er på vei",
+  delivered: "Bestillingen er levert",
+  cancelled: "Bestillingen er kansellert",
+};
 export type CustomerOrder = {
   feeProposal?: import("./feeService").FeeProposal | null;
   assignmentStatus?: "available" | "assigned" | "completed"; assignedWorkerId?: string | null;
@@ -32,10 +42,9 @@ export function subscribeOrders(admin: boolean, onChange: (orders: CustomerOrder
 }
 export async function updateOrderStage(id: string, status: OrderStage, expectedStatus?: OrderStage) {
   if (!ORDER_STAGES.includes(status)) throw new Error("Ugyldig status.");
-  const messages: Partial<Record<OrderStage,string>> = { confirmed: "Bestillingen er bekreftet", cancelled: "Bestillingen er kansellert", picked_up: "Bestillingen er hentet", on_the_way: "Bestillingen er på vei", delivered: "Bestillingen er levert" };
   await runTransaction(db, async tx => { const ref = doc(db, "orderGroups", id), snap = await tx.get(ref); if (!snap.exists()) throw new Error("Bestillingen finnes ikke."); const old = snap.data(); if (old.status === status) return;
     if (expectedStatus !== undefined && old.status !== expectedStatus) throw new Error("Statusen er endret. Se gjeldende status før du prøver igjen.");
     tx.update(ref, { status, statusUpdatedAt: serverTimestamp() });
-    if (messages[status]) tx.set(doc(collection(db, "users", old.customerId, "notifications")), { title: messages[status], orderId: id, createdAt: serverTimestamp(), read: false, pushState: "pending", event: status });
+    tx.set(doc(collection(db, "users", old.customerId, "notifications")), { title: ORDER_STATUS_NOTICE_TITLES[status], orderId: id, createdAt: serverTimestamp(), read: false, pushState: "pending", event: status });
   });
 }

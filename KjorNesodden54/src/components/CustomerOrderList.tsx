@@ -38,6 +38,10 @@ export default function CustomerOrderList({ history = false }: { history?: boole
           style={[styles.historyButton, { backgroundColor: colors.primarySoft }]}>
           <Text style={{ color: colors.primary, fontWeight: "800" }}>Vis tidligere bestillinger ›</Text>
         </Pressable>}
+        {!history && canViewOrders && <Pressable accessibilityRole="button" onPress={() => router.push("/notifications")}
+          style={[styles.historyButton, { backgroundColor: colors.primarySoft }]}>
+          <Text style={{ color: colors.primary, fontWeight: "800" }}>Vis varsler ›</Text>
+        </Pressable>}
         {!history && canViewOrders && <Text style={{ color: colors.text, fontSize: 19, fontWeight: "700" }}>Aktive bestillinger</Text>}
       </View>}
       ListEmptyComponent={authLoading || (canViewOrders && !current)

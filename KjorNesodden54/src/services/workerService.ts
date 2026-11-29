@@ -2,7 +2,7 @@ import { deleteApp, initializeApp } from "firebase/app";
 import { createUserWithEmailAndPassword, initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { collection, doc, getDoc, onSnapshot, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { auth, db, firebaseConfig } from "./firebase";
-import type { CustomerOrder, OrderStage } from "./customerOrders";
+import { ORDER_STATUS_NOTICE_TITLES, type CustomerOrder, type OrderStage } from "./customerOrders";
 
 export type WorkerOrder = CustomerOrder & { assignmentStatus: "available" | "assigned" | "completed"; assignedWorkerId: string | null };
 export const isActiveWorkerOrder = (order: WorkerOrder) =>
@@ -21,13 +21,6 @@ export function workerDeliveryFeeBlocked(order: Pick<WorkerOrder, "deliveryFee" 
 
 export const workerStageNeedsFee = (stage: OrderStage) =>
   stage === "picked_up" || stage === "on_the_way" || stage === "delivered";
-
-const workerStatusNotices: Partial<Record<OrderStage, string>> = {
-  confirmed: "Bestillingen er bekreftet",
-  picked_up: "Bestillingen er hentet",
-  on_the_way: "Bestillingen er på vei",
-  delivered: "Bestillingen er levert",
-};
 
 export type WorkerAccount = { id: string; name: string; email: string; active: boolean };
 
@@ -97,9 +90,8 @@ export async function advanceDelivery(id: string, next: OrderStage) {
       status: next, statusUpdatedAt: serverTimestamp(),
       ...(next === "delivered" ? { assignmentStatus: "completed", completedAt: serverTimestamp() } : {}),
     });
-    const title = workerStatusNotices[next];
-    if (title) transaction.set(doc(collection(db, "users", data.customerId, "notifications")), {
-      title, orderId: id, createdAt: serverTimestamp(), read: false, pushState: "pending", event: next,
+    transaction.set(doc(collection(db, "users", data.customerId, "notifications")), {
+      title: ORDER_STATUS_NOTICE_TITLES[next], orderId: id, createdAt: serverTimestamp(), read: false, pushState: "pending", event: next,
     });
   });
 }
