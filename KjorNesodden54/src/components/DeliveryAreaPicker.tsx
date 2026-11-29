@@ -3,15 +3,19 @@ import { deliveryAreas, type DeliveryAreaId } from "../services/deliveryPricing"
 import { useThemedStyles } from "../context/ThemeContext";
 import type { AppThemeColors } from "../constants/app-theme";
 
-export default function DeliveryAreaPicker({ value, onChange }: {
-  value: DeliveryAreaId | null; onChange: (value: DeliveryAreaId) => void;
+export default function DeliveryAreaPicker({ value, onChange, label = "Restaurantens område", disabled = false }: {
+  value: DeliveryAreaId | null;
+  onChange: (value: DeliveryAreaId) => void;
+  label?: string;
+  disabled?: boolean;
 }) {
   const { styles } = useThemedStyles(createStyles);
   return <View style={styles.container}>
-    <Text style={styles.label}>Restaurantens område</Text>
-    <View style={styles.options} accessibilityRole="radiogroup">
+    <Text style={styles.label}>{label}</Text>
+    <View style={styles.options} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {deliveryAreas.map((area) => <TouchableOpacity key={area.id}
-        accessibilityRole="radio" accessibilityState={{ checked: value === area.id }}
+        accessibilityRole="radio" accessibilityState={{ checked: value === area.id, disabled }}
+        disabled={disabled}
         accessibilityLabel={area.name} onPress={() => onChange(area.id)}
         style={[styles.option, value === area.id && styles.selected]}>
         <Text style={styles.text}>{area.name}</Text>

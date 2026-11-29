@@ -47,6 +47,39 @@ test("multiple restaurants and duplicate items incur the highest route once", ()
   assert.equal(result.routes.map((route) => route.fee).join(","), "100,250");
 });
 
+test("directional prices override the area rates, including a zero-kr route", () => {
+  const { routeFees, ...oldSettings } = { ...prices, revision: 1 };
+  const legacy = parseDeliveryPricing(oldSettings);
+  assert.equal(routeDeliveryFee("fagerstrand", "fjellstrand", legacy), 250);
+
+  const edited = parseDeliveryPricing({ ...oldSettings, routeFees: {
+    fagerstrand: { fjellstrand: 175 }, fjellstrand: { fagerstrand: 150 },
+    tangen: { fagerstrand: 0 },
+  } });
+  assert.equal(routeDeliveryFee("fagerstrand", "fjellstrand", edited), 175);
+  assert.equal(routeDeliveryFee("fjellstrand", "fagerstrand", edited), 150);
+  assert.equal(routeDeliveryFee("tangen", "fagerstrand", edited), 0);
+  assert.equal(routeDeliveryFee("fagerstrand", "tangen", edited), 250);
+
+  const quote = quoteDelivery([restaurant("A", "tangen"), restaurant("B", "fjellstrand")],
+    "fagerstrand", "Testveien 1", edited);
+  assert.equal(quote.fee, 150);
+  assert.deepEqual(Array.from(quote.routes, (route) => route.fee), [0, 150]);
+
+  const cleared = parseDeliveryPricing({ ...oldSettings, routeFees: { tangen: {} } });
+  assert.equal(routeDeliveryFee("tangen", "fagerstrand", cleared), 250);
+});
+
+test("stored route overrides reject unknown areas, local routes and invalid amounts", () => {
+  const settings = { ...prices, revision: 1 };
+  for (const routeFees of [null, [], { oslo: { tangen: 100 } }, { tangen: [] },
+    { tangen: { oslo: 100 } }, { tangen: { tangen: 100 } }, { tangen: { fagerstrand: 100.5 } },
+    { tangen: { fagerstrand: -1 } }, { tangen: { fagerstrand: "100" } },
+    { tangen: { fagerstrand: null } }, { tangen: { fagerstrand: 10001 } }]) {
+    assert.throws(() => parseDeliveryPricing({ ...settings, routeFees }), /Ruteprisene er ugyldige/);
+  }
+});
+
 test("unknown pickup/destination and custom-only orders never silently become a cheap fixed price", () => {
   assert.equal(routeDeliveryFee(null, "fagerstrand", prices), null);
   assert.equal(routeDeliveryFee("fagerstrand", null, prices), null);

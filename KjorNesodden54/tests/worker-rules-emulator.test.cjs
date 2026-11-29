@@ -292,3 +292,28 @@ test('assigned worker can update all forward statuses and confirm with a custome
   const customer = env.authenticatedContext('customer').firestore();
   assert.equal((await getDoc(doc(customer, 'orderGroups/worker-progress'))).data().status, 'on_the_way');
 });
+
+
+test('only admins can save validated directional rates and clear them explicitly', async () => {
+  const { setDoc } = require('firebase/firestore');
+  const admin = doc(env.authenticatedContext('admin').firestore(), 'settings/deliveryPricing');
+  const customer = doc(env.authenticatedContext('customer').firestore(), 'settings/deliveryPricing');
+  const pricing = {
+    schemaVersion: 1, sameAreaFee: 100, revision: 1,
+    areaFees: { tangen: 100, bjornemyr: 100, alvaern: 100, fjellstrand: 150, fagerstrand: 250 },
+    updatedAt: serverTimestamp(), updatedBy: 'admin',
+  };
+  await assertSucceeds(setDoc(admin, pricing));
+
+  const changed = { ...pricing, revision: 2,
+    routeFees: { fagerstrand: { fjellstrand: 160 }, fjellstrand: { fagerstrand: 150 }, tangen: { fagerstrand: 0 } } };
+  await assertFails(setDoc(customer, { ...changed, updatedBy: 'customer' }));
+  await assertFails(setDoc(admin, { ...changed, routeFees: { tangen: { fagerstrand: -1 } } }));
+  await assertFails(setDoc(admin, { ...changed, routeFees: { tangen: { tangen: 100 } } }));
+  await assertFails(setDoc(admin, { ...changed, routeFees: { tangen: { oslo: 100 } } }));
+  await assertFails(setDoc(admin, { ...changed, routeFees: { oslo: { tangen: 100 } } }));
+  await assertSucceeds(setDoc(admin, changed));
+  assert.equal((await assertSucceeds(getDoc(customer))).data().routeFees.tangen.fagerstrand, 0);
+  await assertFails(setDoc(admin, { ...pricing, revision: 3 }));
+  await assertSucceeds(setDoc(admin, { ...pricing, revision: 3, routeFees: {} }));
+});

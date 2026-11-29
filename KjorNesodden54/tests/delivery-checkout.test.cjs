@@ -133,6 +133,24 @@ test('an incorrect subtotal or missing confirmation cannot be submitted', async 
   await assert.rejects(app.submitCartOrder([item()], 149), /bekreft på nytt/);
   assert.equal(app.state.sent.length, 0);
 });
+test('checkout confirms and saves the current directional price', async () => {
+  const app = setup();
+  const items = [item()];
+  const previous = await app.prepareCartDelivery(items);
+  app.state.pricing = { ...app.state.pricing, revision: 1,
+    routeFees: { fagerstrand: { tangen: 175 }, tangen: { fagerstrand: 150 } } };
+
+  await assert.rejects(app.submitCartOrder(items, 149, previous), /bekreft på nytt/);
+  assert.equal(app.state.requests.length, 0);
+  assert.equal(app.state.sent.length, 0);
+
+  const updated = await app.prepareCartDelivery(items);
+  assert.equal(updated.fee, 175);
+  await app.submitCartOrder(items, 149, updated);
+  assert.equal(app.state.requests[0][3].fee, 175);
+  assert.match(app.state.sent[0].description, /Levering: 175 kr/);
+});
+
 test('checkout sends Telegram only after the Firestore save', async () => {
   const app = setup(), quote = await app.prepareCartDelivery([item()]);
   const result = await app.submitCartOrder([item()], 149, quote);

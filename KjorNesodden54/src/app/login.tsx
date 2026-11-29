@@ -1456,9 +1456,9 @@ export default function LoginScreen() {
                           {delivery.pricingError ? "Leveringsprisene er midlertidig utilgjengelige."
                             : delivery.pricingLoading ? "Henter leveringspriser…"
                             : profile.deliveryAreaId === "fagerstrand"
-                              ? `Fra restaurant i Fagerstrand: ${delivery.pricing.sameAreaFee} kr. Fra andre områder brukes vanlige satser.`
+                              ? `Fra restaurant i Fagerstrand: ${delivery.pricing.sameAreaFee} kr. Pris fra andre områder vises ved restauranten og i handlekurven.`
                               : profile.deliveryAreaId
-                                ? `Områdesats: ${delivery.pricing.areaFees[profile.deliveryAreaId]} kr. Endelig pris vises ved restauranten og i handlekurven.`
+                                ? "Leveringsprisen vises ved restauranten og i handlekurven."
                                 : "Leveringsprisen beregnes når området og restauranten er kjent."}
                         </Text>
                       </View>
