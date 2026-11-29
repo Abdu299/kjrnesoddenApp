@@ -1,6 +1,7 @@
 import { collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "./firebase";
-export type FeeProposal = { id: string; previousFee: number | null; proposedFee: number; reason: string; proposedBy: string; status: "pending" | "approved" | "declined" };
+export const ADMIN_FEE_APPROVED_TITLE = "Leveringsprisen er bekreftet av KjørNesodden";
+export type FeeProposal = { id: string; previousFee: number | null; proposedFee: number; reason: string; proposedBy: string; status: "pending" | "approved" | "declined"; respondedByRole?: "admin" };
 export async function proposeFee(orderId: string, amount: number, reason: string) {
   const user = auth.currentUser; if (!user) throw new Error("Logg inn på nytt.");
   const clean = reason.trim();
@@ -18,18 +19,43 @@ export async function proposeFee(orderId: string, amount: number, reason: string
     transaction.set(doc(collection(db, "users", order.customerId, "notifications")), { title: "Du har fått et nytt leveringsprisforslag", orderId, createdAt: serverTimestamp(), read: false, pushState: "pending", event: "fee" });
   });
 }
-export async function respondFee(orderId: string, proposalId: string, accept: boolean) {
-  const user = auth.currentUser; if (!user) throw new Error("Logg inn på nytt.");
+export async function respondFee(
+  orderId: string,
+  proposalId: string,
+  accept: boolean,
+  actor: "customer" | "admin" = "customer",
+) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Logg inn på nytt.");
+  if (actor === "admin" && !accept) throw new Error("Administrator kan bare bekrefte prisforslag.");
+
   const ref = doc(db, "orderGroups", orderId), history = doc(ref, "feeHistory", proposalId);
   await runTransaction(db, async transaction => {
     const [orderSnap, historySnap] = await Promise.all([transaction.get(ref), transaction.get(history)]);
     if (!orderSnap.exists() || !historySnap.exists()) throw new Error("Prisforslaget finnes ikke.");
     const order = orderSnap.data(), proposal = order.feeProposal;
     if (proposal?.id !== proposalId) throw new Error("Prisforslaget er endret.");
-    if (proposal.status === (accept ? "approved" : "declined")) return;
-    if (order.customerId !== user.uid || proposal.status !== "pending" || ["delivered", "cancelled"].includes(order.status)) throw new Error("Prisforslaget er ikke lenger aktivt.");
-    const answer = { ...proposal, status: accept ? "approved" : "declined", respondedAt: serverTimestamp(), respondedBy: user.uid };
-    transaction.update(ref, { feeProposal: answer, ...(accept ? { deliveryFee: proposal.proposedFee } : {}) });
-    transaction.update(history, { status: answer.status, respondedAt: answer.respondedAt, respondedBy: user.uid });
+    const status = accept ? "approved" : "declined";
+    if (proposal.status === status) return;
+    if ((actor === "customer" && order.customerId !== user.uid) ||
+        proposal.status !== "pending" || ["delivered", "cancelled"].includes(order.status)) {
+      throw new Error("Prisforslaget er ikke lenger aktivt.");
+    }
+
+    const response = {
+      status, respondedAt: serverTimestamp(), respondedBy: user.uid,
+      ...(actor === "admin" ? { respondedByRole: "admin" } : {}),
+    };
+    transaction.update(ref, {
+      feeProposal: { ...proposal, ...response },
+      ...(accept ? { deliveryFee: proposal.proposedFee } : {}),
+    });
+    transaction.update(history, response);
+    if (actor === "admin") {
+      transaction.set(doc(collection(db, "users", order.customerId, "notifications")), {
+        title: ADMIN_FEE_APPROVED_TITLE, orderId, createdAt: serverTimestamp(),
+        read: false, pushState: "pending", event: "fee_approved",
+      });
+    }
   });
 }

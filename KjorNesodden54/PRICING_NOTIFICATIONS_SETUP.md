@@ -1,6 +1,6 @@
 # Free-plan fee approvals and notifications
 
-Fee proposals and decisions use Firestore transactions and security rules, with an audit record. No Firebase Cloud Functions or Blaze billing upgrade is required for this code. Firestore Spark and Cloudflare Workers Free have usage limits. Customers must accept proposed delivery fees before pickup.
+Fee proposals and decisions use Firestore transactions and security rules, with an audit record. No Firebase Cloud Functions or Blaze billing upgrade is required for this code. Firestore Spark and Cloudflare Workers Free have usage limits. The customer or an admin can approve a proposed delivery fee before pickup. Admin approval records the admin UID and queues an order notification for the customer.
 
 Order updates from the updated app write the customer inbox notification in the same Firestore transaction. A scheduled Cloudflare Worker checks pending notifications once a minute, requests the customer's Expo push tokens, and sends a push. Old app versions that write status changes without the notification transaction do not produce the new inbox events. In-app inbox events are retained when phone permission is denied.
 

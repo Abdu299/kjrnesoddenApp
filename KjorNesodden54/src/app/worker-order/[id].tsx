@@ -87,7 +87,7 @@ export default function WorkerOrderPage() {
         {active && blocked && <Text style={{ color: colors.danger }}>Avklar leveringsprisen før du kan velge Hentet, På vei eller Ferdig.</Text>}
         <WorkerOrderDetails key={order.id} order={order} canCall={active} showEstimate={active || available} />
         {active && <FeePanel orderId={order.id} fee={order.deliveryFee} proposal={order.feeProposal}
-          canPropose={!["picked_up", "on_the_way"].includes(order.status)} isCustomer={false} />}
+          canPropose={!["picked_up", "on_the_way"].includes(order.status)} />}
         {active && <CancelOrderForm busy={busy} onCancel={reason => run(async () => {
           await cancelCustomerRequest(order.id, reason, "worker");
           router.navigate("/");

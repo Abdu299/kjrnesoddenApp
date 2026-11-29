@@ -72,7 +72,7 @@ export default function CustomerOrderPage() {
           {info(`Levering: ${order.deliveryFee == null ? "avtales" : `${order.deliveryFee} kr`}`)}
           {order.deliveryFee != null && heading(`Sum kjente priser: ${order.totalPrice + order.deliveryFee} kr`)}
           <FeePanel orderId={order.id} fee={order.deliveryFee} proposal={order.feeProposal}
-            canPropose={false} isCustomer={order.status !== "cancelled" && order.status !== "delivered"} />
+            canPropose={false} approvalRole={order.status !== "cancelled" && order.status !== "delivered" ? "customer" : undefined} />
         </View>
       </>}
     </ScrollView>
