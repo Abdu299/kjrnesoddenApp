@@ -81,7 +81,10 @@ function AppTabs() {
   useEffect(() => {
     if (!user || role !== "customer") return;
     registerOrderPush(user.uid).catch(error => console.warn("Kunne ikke aktivere pushvarsler:", error));
-    return listenForOrderPush(id => router.push({ pathname: "/customer-order/[id]", params: { id } }));
+    return listenForOrderPush(
+      id => router.push({ pathname: "/customer-order/[id]", params: { id } }),
+      (title, body) => router.push({ pathname: "/customer-notice", params: { title, body } }),
+    );
   }, [user?.uid, role]);
 
   // ==================================================
@@ -309,6 +312,8 @@ function AppTabs() {
         tabBarIcon: ({ focused }) => <Ionicons name="car-outline" size={22} color={focused ? colors.primary : colors.textMuted} />,
       }} />
       {/* These pages are opened from buttons within a tab. */}
+      <Tabs.Screen name="admin-notifications" options={{ tabBarButton: () => null, tabBarItemStyle: { display: "none" } }} />
+      <Tabs.Screen name="customer-notice" options={{ tabBarButton: () => null, tabBarItemStyle: { display: "none" } }} />
       <Tabs.Screen name="admin-pricing" options={{ tabBarButton: () => null, tabBarItemStyle: { display: "none" } }} />
       <Tabs.Screen name="admin-requests" options={{ tabBarButton: () => null, tabBarItemStyle: { display: "none" } }} />
       <Tabs.Screen name="admin-cancelled-orders" options={{ tabBarButton: () => null, tabBarItemStyle: { display: "none" } }} />

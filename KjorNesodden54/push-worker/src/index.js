@@ -40,4 +40,178 @@ async function deliver(env,token,document) {
     await setState(env,token,claimed,'sent');
   } catch(error) { console.error('Notification delivery failed',error.message); try {await setState(env,token,claimed,'pending');} catch {} }
 }
-export default { async scheduled(_event,env,ctx) { ctx.waitUntil((async()=>{const token=await accessToken(env);const stale=await queryState(env,token,'sending');for(const doc of stale)if(Date.now()-Date.parse(doc.updateTime)>120000){try{await setState(env,token,doc,'pending');}catch{}}const pending=await queryState(env,token,'pending');for(const doc of pending)await deliver(env,token,doc);})()); } };
+const BROADCAST_CRON = '*/2 * * * *';
+const BROADCAST_BATCH_SIZE = 100;
+const BROADCAST_LEASE_MS = 3 * 60_000;
+const MAX_BROADCAST_ATTEMPTS = 5;
+const expoToken = /^(Expo|Exponent)PushToken\[[^\]]+\]$/;
+const firestoreString = stringValue => ({stringValue});
+const firestoreNumber = integerValue => ({integerValue: String(integerValue)});
+const firestoreTime = time => ({timestampValue: new Date(time).toISOString()});
+
+async function runBroadcastQuery(env, token, structuredQuery) {
+  const rows = await call(`${url(env)}:runQuery`, token, {
+    method: 'POST', body: JSON.stringify({structuredQuery}), signal: AbortSignal.timeout(15_000),
+  });
+  return rows.flatMap(row => row.document ? [row.document] : []);
+}
+
+async function updateBroadcast(env, token, broadcast, fields, {remove = [], cursor} = {}) {
+  const writes = [{
+    update: {name: broadcast.name, fields},
+    updateMask: {fieldPaths: [...Object.keys(fields), ...remove]},
+    currentDocument: {updateTime: broadcast.updateTime},
+  }];
+  if (cursor !== undefined) {
+    // Keep the token-based cursor in a backend-only subcollection.
+    const progress = `${broadcast.name}/worker/progress`;
+    writes.push(cursor ? {update: {name: progress, fields: {cursor}}} : {delete: progress});
+  }
+  const {writeResults} = await call(`${url(env)}:commit`, token, {
+    method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({writes}),
+  });
+  return {
+    ...broadcast, fields: {...broadcast.fields, ...fields},
+    updateTime: writeResults[0].updateTime,
+  };
+}
+
+async function broadcastRecipients(env, token, broadcast) {
+  let cursor;
+  if (broadcast.fields.hasCursor?.booleanValue) {
+    const relative = broadcast.name.split('/documents/')[1];
+    const progress = await call(`${url(env)}/${relative}/worker/progress`, token, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    cursor = progress.fields.cursor.mapValue.fields;
+  }
+  const documents = await runBroadcastQuery(env, token, {
+    from: [{collectionId: 'pushTokens', allDescendants: true}],
+    select: {fields: [{fieldPath: 'token'}]},
+    orderBy: [{field: {fieldPath: 'token'}, direction: 'ASCENDING'}, {field: {fieldPath: '__name__'}, direction: 'ASCENDING'}],
+    ...(cursor ? {startAt: {values: [cursor.token, cursor.name], before: false}} : {}),
+    limit: BROADCAST_BATCH_SIZE + 1,
+  });
+  const page = documents.slice(0, BROADCAST_BATCH_SIZE);
+  const usersWithTokens = page.flatMap(doc => {
+    const match = /^(.*\/documents\/users\/[^/]+)\/pushTokens\/[^/]+$/.exec(doc.name);
+    const token = doc.fields?.token?.stringValue;
+    return match && expoToken.test(token || '') ? [{user: match[1], token}] : [];
+  });
+  const users = [...new Set(usersWithTokens.map(entry => entry.user))];
+  let recipients = [];
+  if (users.length) {
+    const rows = await call(`${url(env)}:batchGet`, token, {
+      method: 'POST', body: JSON.stringify({documents: users, mask: {fieldPaths: ['role']}}),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const customers = new Set(rows.filter(row => row.found?.fields?.role?.stringValue === 'customer')
+      .map(row => row.found.name));
+    recipients = [...new Set(usersWithTokens.filter(entry => customers.has(entry.user)).map(entry => entry.token))];
+  }
+  const previousToken = cursor?.attempted?.booleanValue ? cursor.token.stringValue : undefined;
+  const last = page.at(-1);
+  const nextCursor = documents.length > BROADCAST_BATCH_SIZE && last
+    ? {mapValue: {fields: {
+        token: last.fields.token,
+        name: {referenceValue: last.name},
+        attempted: {booleanValue: last.fields.token.stringValue === previousToken ||
+          recipients.includes(last.fields.token.stringValue)},
+      }}}
+    : null;
+  return {recipients: recipients.filter(token => token !== previousToken), nextCursor};
+}
+
+async function sendBroadcast(tokens, title, body) {
+  if (!tokens.length) return {accepted: 0, rejected: 0};
+  const messages = tokens.map(to => ({
+    to, title, body, sound: 'default', data: {kind: 'customer-broadcast'},
+  }));
+  const response = await fetch('https://exp.host/--/api/v2/push/send', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(messages), signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw Error(`Expo rejected broadcast (${response.status})`);
+  const {data} = await response.json();
+  if (!Array.isArray(data) || data.length !== tokens.length ||
+      data.some(ticket => ticket?.status !== 'ok' && ticket?.status !== 'error')) {
+    throw Error('Invalid Expo broadcast response');
+  }
+  const accepted = data.filter(ticket => ticket.status === 'ok').length;
+  return {accepted, rejected: data.length - accepted};
+}
+
+async function deliverDueBroadcast(env, token) {
+  const [broadcast] = await runBroadcastQuery(env, token, {
+    from: [{collectionId: 'customerBroadcasts'}],
+    where: {fieldFilter: {field: {fieldPath: 'nextRunAt'}, op: 'LESS_THAN_OR_EQUAL', value: firestoreTime(Date.now())}},
+    orderBy: [{field: {fieldPath: 'nextRunAt'}, direction: 'ASCENDING'}],
+    limit: 1,
+  });
+  if (!broadcast) return;
+
+  // Moving nextRunAt into the future leases this page to one invocation.
+  // The order-by query can recover the same page after a crashed invocation.
+  let claimed;
+  try {
+    claimed = await updateBroadcast(env, token, broadcast, {
+      status: firestoreString('sending'), nextRunAt: firestoreTime(Date.now() + BROADCAST_LEASE_MS),
+    });
+  } catch (error) {
+    console.warn('Could not claim broadcast page', error.message);
+    return;
+  }
+
+  const fields = claimed.fields;
+  let page, counts;
+  try {
+    page = await broadcastRecipients(env, token, claimed);
+    counts = await sendBroadcast(page.recipients, fields.title.stringValue, fields.body.stringValue);
+  } catch (error) {
+    console.error('Broadcast page failed', error.message);
+    const attempts = Number(fields.attempts?.integerValue ?? 0) + 1;
+    if (attempts >= MAX_BROADCAST_ATTEMPTS) {
+      await updateBroadcast(env, token, claimed,
+        {status: firestoreString('failed'), attempts: firestoreNumber(attempts)},
+        {remove: ['nextRunAt', 'hasCursor'], cursor: null});
+    } else {
+      await updateBroadcast(env, token, claimed, {attempts: firestoreNumber(attempts)});
+    }
+    return;
+  }
+
+  const totals = {
+    accepted: firestoreNumber(Number(fields.accepted?.integerValue ?? 0) + counts.accepted),
+    rejected: firestoreNumber(Number(fields.rejected?.integerValue ?? 0) + counts.rejected),
+  };
+  if (page.nextCursor) {
+    await updateBroadcast(env, token, claimed, {
+      ...totals, attempts: firestoreNumber(0), hasCursor: {booleanValue: true},
+      nextRunAt: firestoreTime(Date.now()),
+    }, {cursor: page.nextCursor});
+  } else {
+    await updateBroadcast(env, token, claimed, {
+      ...totals, status: firestoreString('complete'), completedAt: firestoreTime(Date.now()),
+    }, {remove: ['nextRunAt', 'hasCursor', 'attempts'], cursor: null});
+  }
+}
+
+async function processOrderPush(env, token) {
+  const stale = await queryState(env, token, 'sending');
+  for (const doc of stale) {
+    if (Date.now() - Date.parse(doc.updateTime) > 120_000) {
+      try { await setState(env, token, doc, 'pending'); } catch {}
+    }
+  }
+  const pending = await queryState(env, token, 'pending');
+  for (const doc of pending) await deliver(env, token, doc);
+}
+
+export default {
+  scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      const token = await accessToken(env);
+      await (event.cron === BROADCAST_CRON ? deliverDueBroadcast(env, token) : processOrderPush(env, token));
+    })());
+  },
+};

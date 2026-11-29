@@ -317,3 +317,32 @@ test('only admins can save validated directional rates and clear them explicitly
   await assertFails(setDoc(admin, { ...pricing, revision: 3 }));
   await assertSucceeds(setDoc(admin, { ...pricing, revision: 3, routeFees: {} }));
 });
+
+test('only admins can queue or read broadcasts and clients cannot write delivery state', async () => {
+  const { setDoc } = require('firebase/firestore');
+  const admin = env.authenticatedContext('admin').firestore();
+  const customer = env.authenticatedContext('customer').firestore();
+  const worker = env.authenticatedContext('b').firestore();
+  const ref = (db, id = 'now') => doc(db, 'customerBroadcasts', id);
+  const data = {
+    title: 'Åpningstider', body: 'Vi holder åpent.', status: 'queued', createdBy: 'admin',
+    createdAt: serverTimestamp(), scheduledFor: serverTimestamp(), nextRunAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(ref(admin), data));
+  await assertSucceeds(getDoc(ref(admin)));
+  await assertFails(getDoc(ref(customer)));
+  await assertFails(getDoc(ref(worker)));
+  await assertFails(setDoc(ref(customer, 'forged'), { ...data, createdBy: 'customer' }));
+  await env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), 'customerBroadcasts/now/worker/progress'), { cursor: 'private' }));
+  await assertFails(getDoc(doc(admin, 'customerBroadcasts/now/worker/progress')));
+  await assertFails(updateDoc(ref(admin), { status: 'complete' }));
+  await assertFails(setDoc(ref(admin, 'extra'), { ...data, accepted: 2 }));
+  await assertFails(setDoc(ref(admin, 'oversize'), { ...data, body: 'x'.repeat(401) }));
+  await assertFails(setDoc(ref(admin, 'invalid-time'), { ...data, nextRunAt: new Date('2099-01-01') }));
+  await assertFails(setDoc(ref(admin, 'past'), {
+    ...data, scheduledFor: new Date('2020-01-01'), nextRunAt: new Date('2020-01-01'),
+  }));
+  const scheduledFor = new Date('2099-01-01');
+  await assertSucceeds(setDoc(ref(admin, 'later'), { ...data, scheduledFor, nextRunAt: scheduledFor }));
+});

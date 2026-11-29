@@ -1907,6 +1907,13 @@ export default function LoginScreen() {
                     </TouchableOpacity>
                   </View>
 
+                  <View style={styles.profileCard}>
+                    <Text style={styles.sectionTitle}>Kundevarsler</Text>
+                    <TouchableOpacity accessibilityRole="button" style={styles.blueOutlineButton} onPress={() => router.push("/admin-notifications")}>
+                      <Text style={styles.blueOutlineButtonText}>Åpne kundevarsler</Text>
+                    </TouchableOpacity>
+                  </View>
+
                   <View
                     style={
                       styles.profileCard

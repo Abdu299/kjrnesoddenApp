@@ -6,7 +6,7 @@ import { auth, db } from "./firebase";
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner:true, shouldShowList:true, shouldPlaySound:true, shouldSetBadge:false }) });
 let currentToken: string | null = null;
 export async function registerOrderPush(uid: string) {
-  if (Platform.OS === "android") await Notifications.setNotificationChannelAsync("default", { name:"Bestillinger", importance:Notifications.AndroidImportance.HIGH });
+  if (Platform.OS === "android") await Notifications.setNotificationChannelAsync("default", { name:"KjørNesodden", importance:Notifications.AndroidImportance.HIGH });
   const permissions = await Notifications.getPermissionsAsync();
   const status = permissions.granted ? permissions : await Notifications.requestPermissionsAsync();
   if (!status.granted) return;
@@ -21,8 +21,22 @@ export async function unregisterOrderPush() {
   if (uid && token) await deleteDoc(doc(db,"users",uid,"pushTokens",token));
   currentToken = null;
 }
-export function listenForOrderPush(open: (id: string) => void) {
-  const handle = (response: Notifications.NotificationResponse | null) => { const id = response?.notification.request.content.data?.orderId; if (typeof id === 'string') open(id); };
+export function listenForOrderPush(open: (id: string) => void, openNotice: (title: string, body: string) => void) {
+  let handledId: string | undefined;
+  const handle = (response: Notifications.NotificationResponse | null) => {
+    const request = response?.notification.request;
+    if (!request || request.identifier === handledId) return;
+    const { data, title, body } = request.content;
+    if (typeof data?.orderId === "string") {
+      open(data.orderId);
+    } else if (data?.kind === "customer-broadcast" && title && body) {
+      openNotice(title, body);
+    } else {
+      return;
+    }
+    handledId = request.identifier;
+    void Notifications.clearLastNotificationResponseAsync().catch(() => {});
+  };
   const subscription = Notifications.addNotificationResponseReceivedListener(handle);
   Notifications.getLastNotificationResponseAsync().then(handle).catch(() => {});
   return () => subscription.remove();

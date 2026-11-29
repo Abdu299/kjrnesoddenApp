@@ -134,6 +134,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /customerBroadcasts/{broadcastId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validBroadcast(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    function validBroadcast(data) {
+      return data.keys().hasOnly(['title', 'body', 'status', 'createdBy', 'createdAt', 'scheduledFor', 'nextRunAt']) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 80 &&
+        data.body is string && data.body.size() > 0 && data.body.size() <= 400 &&
+        data.status == 'queued' && data.createdBy == request.auth.uid && data.createdAt == request.time &&
+        data.scheduledFor is timestamp && data.scheduledFor >= request.time &&
+        data.nextRunAt == data.scheduledFor;
+    }
+
     match /users/{userId} {
       allow read: if signedIn() &&
         (request.auth.uid == userId || isAdmin());
