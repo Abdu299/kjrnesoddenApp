@@ -6,6 +6,7 @@ import { useThemedStyles } from "../context/ThemeContext";
 import type { AppThemeColors } from "../constants/app-theme";
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -208,57 +209,41 @@ export default function CartScreen() {
   // SUBMIT ORDER
   // ==================================================
 
-  const submitConfirmedOrder =
-    async () => {
-      if (
-        submittingOrder
-      ) {
-        return;
-      }
+  const submittingOrderRef = useRef(false);
 
+  const submitConfirmedOrder = async () => {
+    if (submittingOrderRef.current) return;
+    submittingOrderRef.current = true;
+    setSubmittingOrder(true);
 
-      try {
-        setSubmittingOrder(
-          true
-        );
+    try {
+      const result = await submitCartOrder(
+        items,
+        totalPrice,
+        confirmedDeliveryQuote ?? undefined,
+        customerNote
+      );
 
+      clearCart();
+      setCustomerNote("");
 
-        await submitCartOrder(
-          items,
-          totalPrice,
-          confirmedDeliveryQuote ?? undefined,
-          customerNote
-        );
-
-
-        // Only clear after successful submission
-        clearCart();
-        setCustomerNote("");
-
-
+      if (result.telegramSent) {
         router.replace("/");
-
-      } catch (
-        error: any
-      ) {
-        console.log(
-          "Purchase error:",
-          error
-        );
-
-
-        delivery.reloadEstimate();
-        setOrderError(
-          error.message ||
-            "Noe gikk galt. Prøv igjen."
-        );
-
-      } finally {
-        setSubmittingOrder(
-          false
-        );
+      } else {
+        router.replace({
+          pathname: "/customer-order/[id]",
+          params: { id: result.orderGroupId, from: "checkout-notification-unconfirmed" },
+        });
       }
-    };
+    } catch (error) {
+      console.log("Purchase error:", error);
+      delivery.reloadEstimate();
+      setOrderError(error instanceof Error ? error.message : "Noe gikk galt. Prøv igjen.");
+    } finally {
+      submittingOrderRef.current = false;
+      setSubmittingOrder(false);
+    }
+  };
 
 
   // ==================================================

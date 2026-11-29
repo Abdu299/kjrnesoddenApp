@@ -91,7 +91,7 @@ async function sendOrderToVercel(data: {
   deliveryType: string;
   deliveryPlace: string;
   description: string;
-}) {
+}, signal?: AbortSignal) {
   if (
     !ORDER_API_URL
   ) {
@@ -107,6 +107,7 @@ async function sendOrderToVercel(data: {
       {
         method:
           "POST",
+        signal,
 
         headers: {
           "Content-Type":
@@ -509,23 +510,28 @@ export async function submitCartOrder(
       : "Annet";
 
 
-  // Keep the existing Telegram workflow, then atomically save the customer order
-  // and all restaurant requests together.
-  await sendOrderToVercel({
-    fullName: profile.name, phone: profile.phone, deliveryAddress: profile.address,
-    deliveryType, deliveryPlace: allPlaces.join(", "), description,
-  });
+  const { orderGroupId } = await createRestaurantRequests(
+    restaurantItems, profile.name, profile.phone, quote,
+    { address: profile.address, coordinates: profile.deliveryCoordinates ?? null, items, totalPrice, ...(note ? { customerNote: note } : {}) }
+  );
 
+  // A notification failure must not send the customer back through checkout.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  let telegramSent = false;
   try {
-    const requestResult = await createRestaurantRequests(
-      restaurantItems, profile.name, profile.phone, quote,
-      { address: profile.address, coordinates: profile.deliveryCoordinates ?? null, items, totalPrice, ...(note ? { customerNote: note } : {}) }
-    );
-    return { success: true, customerName: profile.name, orderGroupId: requestResult.orderGroupId, telegramSent: true };
+    await sendOrderToVercel({
+      fullName: profile.name, phone: profile.phone, deliveryAddress: profile.address,
+      deliveryType, deliveryPlace: allPlaces.join(", "), description,
+    }, controller.signal);
+    telegramSent = true;
   } catch (error) {
-    console.error("Telegram order sent but order history could not be saved:", error);
-    throw new Error("Bestillingen er sendt, men kunne ikke lagres i appen. Kontakt KjørNesodden før du bestiller på nytt.");
+    console.error("Order saved, but Telegram notification could not be confirmed:", orderGroupId, error);
+  } finally {
+    clearTimeout(timeout);
   }
+
+  return { success: true, customerName: profile.name, orderGroupId, telegramSent };
 
 }
 

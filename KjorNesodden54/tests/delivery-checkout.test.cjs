@@ -12,7 +12,7 @@ function setup() {
       mama: { id: 'mama', name: 'Mama', deliveryAreaId: 'fagerstrand', active: true, openingHours: [] },
       jafs: { id: 'jafs', name: 'JAFS', deliveryAreaId: 'tangen', active: true, openingHours: [] },
     },
-    sent: [], requests: [], priceReadFailure: false, priceReads: 0, apiFailure: false,
+    sent: [], requests: [], priceReadFailure: false, priceReads: 0, apiFailure: false, saveFailure: false, apiTimeout: false, events: [],
   };
   const service = load('../src/services/orderService.ts', {
     './deliveryPricing': pricing,
@@ -24,16 +24,28 @@ function setup() {
       assert.equal(fresh, true); return state.restaurants[id] ?? null;
     } },
     './restaurantRequestService': { createRestaurantRequests: async (...args) => {
-      state.requests.push(args); return { orderGroupId: 'order' };
+      if (state.saveFailure) throw new Error('Firestore save failed');
+      state.requests.push(args);
+      state.events.push('saved');
+      return { orderGroupId: 'order' };
     } },
     './openingHoursService': { openingStatus: (hours) => ({ open: hours !== 'closed', text: 'Åpent' }) },
   }, {
     process: { env: { EXPO_PUBLIC_ORDER_API_URL: 'https://orders.invalid/api/send' } },
     fetch: async (_url, options) => {
+      state.events.push('telegram');
       state.sent.push(JSON.parse(options.body));
+      if (state.apiTimeout) {
+        await new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+        });
+      }
       return { ok: !state.apiFailure, json: async () => ({ error: 'Rejected' }) };
     },
-    console: { log() {} },
+    AbortController,
+    setTimeout: (callback, delay) => setTimeout(callback, state.apiTimeout ? 0 : delay),
+    clearTimeout,
+    console: { log() {}, error() {} },
   });
   return { state, ...service };
 }
@@ -121,11 +133,31 @@ test('an incorrect subtotal or missing confirmation cannot be submitted', async 
   await assert.rejects(app.submitCartOrder([item()], 149), /bekreft på nytt/);
   assert.equal(app.state.sent.length, 0);
 });
-test('an API failure does not create restaurant requests', async () => {
-  const app = setup(), quote = await app.prepareCartDelivery([item()]); app.state.apiFailure = true;
-  await assert.rejects(app.submitCartOrder([item()], 149, quote), /Rejected/);
-  assert.equal(app.state.requests.length, 0);
+test('checkout sends Telegram only after the Firestore save', async () => {
+  const app = setup(), quote = await app.prepareCartDelivery([item()]);
+  const result = await app.submitCartOrder([item()], 149, quote);
+  assert.equal(result.telegramSent, true);
+  assert.deepEqual(app.state.events, ['saved', 'telegram']);
 });
+
+test('a rejected Firestore save does not send Telegram', async () => {
+  const app = setup(), quote = await app.prepareCartDelivery([item()]);
+  app.state.saveFailure = true;
+  await assert.rejects(app.submitCartOrder([item()], 149, quote), /Firestore save failed/);
+  assert.equal(app.state.sent.length, 0);
+});
+
+for (const failure of ['apiFailure', 'apiTimeout']) {
+  test(`checkout returns the saved order when Telegram fails (${failure})`, async () => {
+    const app = setup(), quote = await app.prepareCartDelivery([item()]);
+    app.state[failure] = true;
+    const result = await app.submitCartOrder([item()], 149, quote);
+    assert.equal(result.success, true);
+    assert.equal(result.orderGroupId, 'order');
+    assert.equal(result.telegramSent, false);
+    assert.deepEqual(app.state.events, ['saved', 'telegram']);
+  });
+}
 
 test('a changed map pin requires checkout confirmation again', async () => {
   const app = setup();
