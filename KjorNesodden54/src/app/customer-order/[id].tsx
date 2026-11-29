@@ -42,6 +42,10 @@ export default function CustomerOrderPage() {
       {(loading || (role === "customer" && !current)) && <ActivityIndicator color={colors.primary} />}
       {!loading && (role !== "customer" || current?.order === null) && info("Bestillingen er ikke tilgjengelig.")}
       {order && <>
+        {from === "checkout-notification-unconfirmed" && <View style={card} accessibilityLiveRegion="polite">
+          {heading("Bestillingen er registrert")}
+          {info("Vi kunne ikke bekrefte at KjørNesodden fikk automatisk varsel. Du kan følge bestillingen her. Kontakt oss på 934 61 991 hvis du trenger hjelp.")}
+        </View>}
         <View style={card}>
           {heading(ORDER_STAGE_LABELS[order.status] ?? "Ukjent status")}
           {date && info(`Bestilt ${date}`)}
