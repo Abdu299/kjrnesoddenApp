@@ -132,6 +132,7 @@ export default function AdminOrders({ view = "active" }: { view?: keyof typeof v
             const { latitude, longitude } = order.coordinates!;
             void Linking.openURL(`https://www.google.com/maps?q=${latitude},${longitude}`).catch(() => Alert.alert("Kunne ikke åpne kart"));
           }}><Text style={{ color: colors.primary }}>Åpne leveringspunkt i kart</Text></Pressable>}
+          {!!order.customerNote && <Text style={{ color: colors.text }}>Beskjed fra kunden: {order.customerNote}</Text>}
           {(order.items ?? []).map((item, index) => <Text key={index} style={{ color: colors.text }}>
             {item.quantity} × {item.productName} · {item.restaurantName}{item.customRequest ? `\n${item.customRequest}` : ""}
           </Text>)}

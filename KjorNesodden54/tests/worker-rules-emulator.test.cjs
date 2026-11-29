@@ -52,6 +52,29 @@ test('customer can create an available order and cannot assign it to a worker', 
   const data = { customerId:'customer',customerName:'Kunde',customerPhone:'123',address:'Gate 1',coordinates:null,items:[{productName:'Mat'}],totalPrice:50,deliveryFee:null,status:'placed',createdAt:serverTimestamp(),statusUpdatedAt:serverTimestamp(),assignmentStatus:'available',assignedWorkerId:null };
   await assertFails(setDoc(doc(db,'orderGroups/forged'), { ...data, assignmentStatus:'assigned',assignedWorkerId:'b' }));
   await assertSucceeds(setDoc(doc(db,'orderGroups/new'), data));
+  await assertSucceeds(setDoc(doc(db,'orderGroups/new-note'), { ...data, customerNote: 'Ring når du er fremme' }));
+  await assertFails(setDoc(doc(db,'orderGroups/long-note'), { ...data, customerNote: 'x'.repeat(501) }));
+  await assertFails(setDoc(doc(db,'orderGroups/numeric-note'), { ...data, customerNote: 42 }));
+});
+
+test('customer order note is accepted by restaurant request rules and readable by the receiving restaurant', async () => {
+  const fs = require('firebase/firestore');
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await fs.setDoc(doc(db, 'restaurants/note-restaurant'), { active: true });
+    await fs.setDoc(doc(db, 'users/note-restaurant-user'), { role: 'restaurant', restaurantId: 'note-restaurant' });
+  });
+  const customer = env.authenticatedContext('customer').firestore();
+  const request = {
+    orderGroupId: 'new-note', customerId: 'customer', customerName: 'Kunde', customerPhone: '123',
+    restaurantId: 'note-restaurant', restaurantName: 'Restaurant', items: [{ productName: 'Mat' }],
+    subtotal: 50, status: 'pending', createdAt: serverTimestamp(), completedAt: null,
+  };
+  await assertSucceeds(fs.setDoc(doc(customer, 'restaurantRequests/with-note'), { ...request, customerNote: 'Ring når du er fremme' }));
+  await assertFails(fs.setDoc(doc(customer, 'restaurantRequests/oversized-note'), { ...request, customerNote: 'x'.repeat(501) }));
+  const restaurant = env.authenticatedContext('note-restaurant-user').firestore();
+  const saved = await assertSucceeds(getDoc(doc(restaurant, 'restaurantRequests/with-note')));
+  assert.equal(saved.data().customerNote, 'Ring når du er fremme');
 });
 
 test('only an admin can release an assignment before pickup', async () => {

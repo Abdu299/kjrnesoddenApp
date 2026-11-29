@@ -144,3 +144,20 @@ test('customer order preserves the selected delivery coordinates', async () => {
   assert.equal(app.state.requests[0][4].coordinates.latitude, 59.83);
   assert.match(app.state.sent[0].description, /59.83,10.66/);
 });
+
+
+test('checkout carries an optional note in the saved order and the existing order message', async () => {
+  const app = setup();
+  const quote = await app.prepareCartDelivery([item()]);
+  await app.submitCartOrder([item()], 149, quote, '  Ring når du er fremme  ');
+  assert.match(app.state.sent[0].description, /Beskjed fra kunden:\nRing når du er fremme$/);
+  assert.equal(app.state.requests[0][4].customerNote, 'Ring når du er fremme');
+});
+
+test('an oversized note is rejected before sending a checkout', async () => {
+  const app = setup();
+  const quote = await app.prepareCartDelivery([item()]);
+  await assert.rejects(app.submitCartOrder([item()], 149, quote, 'x'.repeat(501)), /maks 500 tegn/);
+  assert.equal(app.state.sent.length, 0);
+  assert.equal(app.state.requests.length, 0);
+});

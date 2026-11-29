@@ -154,6 +154,7 @@ export function WorkerOrderDetails({ order, canCall, showEstimate }: { order: Wo
         {canCall && !!order.customerPhone && action("Ring kunden", () => open(`tel:${order.customerPhone}`))}
       </View>
     </>)}
+    {!!order.customerNote && section("Beskjed fra kunden", description(order.customerNote))}
     {section("Hentested", <>
       {pickupError && description("Kunne ikke hente henteadressene.")}
       {!pickups.length && description("Ingen hentesteder oppgitt.")}

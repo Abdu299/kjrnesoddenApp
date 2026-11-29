@@ -806,6 +806,10 @@ export default function RequestsScreen() {
                 </View>
 
 
+                {!!request.customerNote && <Text style={styles.dateText}>
+                  {tr("Beskjed fra kunden", "Customer note")}: {request.customerNote}
+                </Text>}
+
                 {/* DATE */}
 
                 <Text

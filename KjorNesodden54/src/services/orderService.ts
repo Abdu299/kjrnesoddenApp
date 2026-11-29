@@ -413,11 +413,17 @@ export async function prepareCartDelivery(items: CartItem[]): Promise<CheckoutDe
   return (await prepareCheckout(items)).quote;
 }
 
+export const ORDER_NOTE_LIMIT = 500;
+
 export async function submitCartOrder(
   items: CartItem[],
   totalPrice: number,
-  expectedQuote?: CheckoutDeliveryQuote
+  expectedQuote?: CheckoutDeliveryQuote,
+  customerNote = "",
 ) {
+  const note = customerNote.trim();
+  if (note.length > ORDER_NOTE_LIMIT) throw new Error(`Beskjeden kan være maks ${ORDER_NOTE_LIMIT} tegn.`);
+
   if (
     items.length ===
     0
@@ -493,7 +499,8 @@ export async function submitCartOrder(
       quote.fee,
       areaName(quote.customerAreaId),
       quote
-    ) + (profile.deliveryCoordinates ? `\n\n📍 Leveringspunkt: https://www.google.com/maps?q=${profile.deliveryCoordinates.latitude},${profile.deliveryCoordinates.longitude}` : "");
+    ) + (profile.deliveryCoordinates ? `\n\n📍 Leveringspunkt: https://www.google.com/maps?q=${profile.deliveryCoordinates.latitude},${profile.deliveryCoordinates.longitude}` : "") +
+    (note ? `\n\n💬 Beskjed fra kunden:\n${note}` : "");
 
 
   const deliveryType =
@@ -512,7 +519,7 @@ export async function submitCartOrder(
   try {
     const requestResult = await createRestaurantRequests(
       restaurantItems, profile.name, profile.phone, quote,
-      { address: profile.address, coordinates: profile.deliveryCoordinates ?? null, items, totalPrice }
+      { address: profile.address, coordinates: profile.deliveryCoordinates ?? null, items, totalPrice, ...(note ? { customerNote: note } : {}) }
     );
     return { success: true, customerName: profile.name, orderGroupId: requestResult.orderGroupId, telegramSent: true };
   } catch (error) {

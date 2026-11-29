@@ -59,6 +59,8 @@ export type RestaurantRequest = {
 
   customerPhone: string;
 
+  customerNote?: string;
+
   items: RestaurantRequestItem[];
 
   subtotal: number;
@@ -143,7 +145,7 @@ export async function createRestaurantRequests(
   customerName: string,
   customerPhone: string,
   deliveryQuote?: DeliveryQuote,
-  order?: { address: string; coordinates: { latitude: number; longitude: number } | null; items: CartItem[]; totalPrice: number }
+  order?: { address: string; coordinates: { latitude: number; longitude: number } | null; items: CartItem[]; totalPrice: number; customerNote?: string }
 ) {
   const currentUser =
     auth.currentUser;
@@ -249,10 +251,14 @@ export async function createRestaurantRequests(
     );
 
 
+  const customerNote = order?.customerNote?.trim();
+  const noteFields = customerNote ? { customerNote } : {};
+
   if (order) {
     batch.set(doc(db, "orderGroups", orderGroupId), {
       customerId: currentUser.uid, customerName: customerName.trim(), customerPhone: customerPhone.trim(),
       address: order.address, coordinates: order.coordinates,
+      ...noteFields,
       items: order.items.map(item => ({ restaurantId: item.restaurantId ?? "", type: item.type ?? "custom", productName: item.productName, restaurantName: item.restaurantName,
         quantity: item.quantity, price: item.price, customRequest: item.customRequest ?? "" })),
       totalPrice: order.totalPrice, deliveryFee: deliveryQuote?.fee ?? null,
@@ -340,6 +346,7 @@ export async function createRestaurantRequests(
           customerPhone:
             customerPhone.trim(),
 
+          ...noteFields,
           items:
             requestItems,
 
@@ -424,6 +431,8 @@ function documentToRestaurantRequest(
     customerPhone:
       data.customerPhone ??
       "",
+
+    customerNote: typeof data.customerNote === "string" ? data.customerNote : undefined,
 
     items:
       rawItems.map(

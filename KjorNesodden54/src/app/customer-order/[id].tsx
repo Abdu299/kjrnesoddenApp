@@ -52,6 +52,10 @@ export default function CustomerOrderPage() {
           {!!order.customerName && info(order.customerName)}
           {info(order.address || "Adresse mangler")}
         </View>
+        {!!order.customerNote && <View style={card}>
+          {heading("Beskjed til bestillingen")}
+          {info(order.customerNote)}
+        </View>}
         <View style={card}>
           {heading("Varer og priser")}
           {(order.items ?? []).map((item, index) => <View key={index} style={{ gap: 3 }}>
