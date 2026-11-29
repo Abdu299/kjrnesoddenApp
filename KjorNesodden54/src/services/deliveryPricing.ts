@@ -8,11 +8,14 @@ export const deliveryAreas = [
 
 export type DeliveryAreaId = typeof deliveryAreas[number]["id"];
 export type DeliveryArea = typeof deliveryAreas[number];
+export type DeliveryRouteFees<Amount = number> = Partial<Record<DeliveryAreaId,
+  Partial<Record<DeliveryAreaId, Amount>>>>;
 export type DeliveryPricing = {
   schemaVersion: 1;
   // Existing storage key, now used only for Fagerstrand-to-Fagerstrand delivery.
   sameAreaFee: number;
   areaFees: Record<DeliveryAreaId, number>;
+  routeFees: DeliveryRouteFees;
   revision: number;
 };
 
@@ -20,6 +23,7 @@ export const defaultDeliveryPricing: DeliveryPricing = {
   schemaVersion: 1,
   sameAreaFee: 100,
   areaFees: { tangen: 100, bjornemyr: 100, alvaern: 100, fjellstrand: 150, fagerstrand: 250 },
+  routeFees: {},
   revision: 0,
 };
 
@@ -35,6 +39,25 @@ export function validDeliveryFee(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 10000;
 }
 
+function parseRouteFees(data: unknown): DeliveryRouteFees {
+  if (data === undefined) return {};
+  const invalid = new Error("Ruteprisene er ugyldige. Kontakt oss før du bestiller.");
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw invalid;
+  const routeFees: DeliveryRouteFees = {};
+  for (const [pickup, destinations] of Object.entries(data)) {
+    if (!isDeliveryAreaId(pickup) || !destinations || typeof destinations !== "object" || Array.isArray(destinations)) {
+      throw invalid;
+    }
+    const fees: Partial<Record<DeliveryAreaId, number>> = {};
+    for (const [destination, fee] of Object.entries(destinations)) {
+      if (!isDeliveryAreaId(destination) || pickup === destination || !validDeliveryFee(fee)) throw invalid;
+      fees[destination] = fee;
+    }
+    routeFees[pickup] = fees;
+  }
+  return routeFees;
+}
+
 export function parseDeliveryPricing(data: unknown): DeliveryPricing {
   if (!data || typeof data !== "object") throw new Error("Leveringsprisene mangler.");
   const value = data as Record<string, any>;
@@ -46,7 +69,7 @@ export function parseDeliveryPricing(data: unknown): DeliveryPricing {
   }
   return { schemaVersion: 1, sameAreaFee: value.sameAreaFee,
     areaFees: Object.fromEntries(deliveryAreas.map((area) => [area.id, value.areaFees[area.id]])) as DeliveryPricing["areaFees"],
-    revision: value.revision };
+    routeFees: parseRouteFees(value.routeFees), revision: value.revision };
 }
 
 const normalizedName = (name: string) => name.toLowerCase().normalize("NFD")
@@ -94,8 +117,9 @@ export function routeDeliveryFee(
   pricing: DeliveryPricing
 ): number | null {
   if (!restaurantAreaId || !customerAreaId) return null;
-  return isFagerstrandLocalDelivery(restaurantAreaId, customerAreaId) ? pricing.sameAreaFee
-    : Math.max(pricing.areaFees[restaurantAreaId], pricing.areaFees[customerAreaId]);
+  if (isFagerstrandLocalDelivery(restaurantAreaId, customerAreaId)) return pricing.sameAreaFee;
+  return pricing.routeFees[restaurantAreaId]?.[customerAreaId]
+    ?? Math.max(pricing.areaFees[restaurantAreaId], pricing.areaFees[customerAreaId]);
 }
 
 export function quoteDelivery(

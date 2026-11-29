@@ -32,16 +32,38 @@ service cloud.firestore {
 
 
     function validDeliveryArea(value) {
-      return value in ['tangen', 'bjornemyr', 'alvaern', 'fjellstrand', 'fagerstrand'];
+      return value in deliveryAreaIds();
     }
 
     function validDeliveryAmount(value) {
       return value is int && value >= 0 && value <= 10000;
     }
 
+    function deliveryAreaIds() {
+      return ['tangen', 'bjornemyr', 'alvaern', 'fjellstrand', 'fagerstrand'];
+    }
+
+    function validRouteFeeRow(row, pickup) {
+      return row is map && row.keys().hasOnly(deliveryAreaIds()) &&
+        !row.keys().hasAny([pickup]) &&
+        validDeliveryAmount(row.get('tangen', 0)) && validDeliveryAmount(row.get('bjornemyr', 0)) &&
+        validDeliveryAmount(row.get('alvaern', 0)) && validDeliveryAmount(row.get('fjellstrand', 0)) &&
+        validDeliveryAmount(row.get('fagerstrand', 0));
+    }
+
+    function validRouteFees(fees) {
+      return fees is map && fees.keys().hasOnly(deliveryAreaIds()) &&
+        validRouteFeeRow(fees.get('tangen', {}), 'tangen') &&
+        validRouteFeeRow(fees.get('bjornemyr', {}), 'bjornemyr') &&
+        validRouteFeeRow(fees.get('alvaern', {}), 'alvaern') &&
+        validRouteFeeRow(fees.get('fjellstrand', {}), 'fjellstrand') &&
+        validRouteFeeRow(fees.get('fagerstrand', {}), 'fagerstrand');
+    }
+
     function validDeliveryPricing(data) {
       return data.keys().hasAll(['schemaVersion', 'sameAreaFee', 'areaFees', 'revision', 'updatedAt', 'updatedBy']) &&
-        data.keys().hasOnly(['schemaVersion', 'sameAreaFee', 'areaFees', 'revision', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['schemaVersion', 'sameAreaFee', 'areaFees', 'routeFees', 'revision', 'updatedAt', 'updatedBy']) &&
+        validRouteFees(data.get('routeFees', {})) &&
         data.schemaVersion == 1 && validDeliveryAmount(data.sameAreaFee) &&
         data.areaFees is map &&
         data.areaFees.keys().hasAll(['tangen', 'bjornemyr', 'alvaern', 'fjellstrand', 'fagerstrand']) &&
@@ -101,6 +123,7 @@ service cloud.firestore {
       allow create: if isAdmin() && validDeliveryPricing(request.resource.data) &&
         request.resource.data.revision == 1;
       allow update: if isAdmin() && validDeliveryPricing(request.resource.data) &&
+        (!resource.data.keys().hasAny(['routeFees']) || request.resource.data.keys().hasAny(['routeFees'])) &&
         request.resource.data.revision == resource.data.revision + 1;
       allow delete: if false;
     }
