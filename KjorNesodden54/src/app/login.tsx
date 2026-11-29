@@ -2029,6 +2029,23 @@ export default function LoginScreen() {
               </View>
 
 
+              {profile.role === "customer" && (
+                <View style={styles.profileCard}>
+                  <Text style={styles.sectionTitle}>Kontakt oss</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.blueOutlineButton}
+                    onPress={() => {
+                      void Linking.openURL("tel:+4793461991").catch(() => {
+                        Alert.alert("Kunne ikke åpne telefonappen", "Du kan ringe oss på 934 61 991.");
+                      });
+                    }}
+                  >
+                    <Text style={styles.blueOutlineButtonText}>Ring 934 61 991</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               <TouchableOpacity
                 style={
                   styles.logoutButton
