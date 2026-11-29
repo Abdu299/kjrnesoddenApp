@@ -10,8 +10,14 @@ Order updates from the updated app write the customer inbox notification in the 
 2. Configure an IAM service account for the correct Firebase/Google Cloud project with Firestore access and create its JSON key. Treat that key as highly sensitive. Never commit it to GitHub or send it in chat.
 3. In `push-worker/wrangler.toml`, set `GOOGLE_PROJECT_ID` to the test project ID. Authenticate Wrangler with the intended Cloudflare account. From `push-worker`, add the *contents* of the JSON key as a secret using `npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON < /path/to/key.json`; keep the key file private. Deploy with `npx wrangler deploy`. For production, repeat with the production project and a separate key.
 4. Configure APNs and FCM push credentials in Expo/EAS, create new native builds and grant notification permission. Android remote push requires a development or release build, not Expo Go.
-5. Test fee proposal, acceptance, rejection, assignment, every delivery stage, inbox, and push on real devices. Check Cloudflare logs and the Firestore `pushState` field if delivery fails. No scheduled/custom marketing broadcasts are included.
+5. Test fee proposal, acceptance, rejection, assignment, every delivery stage, inbox, and push on real devices. Check Cloudflare logs and the Firestore `pushState` field if delivery fails.
 
 The Worker uses Firestore collection-group queries and processes up to 100 notices per run. Cron timing and provider delivery can be delayed; a crash after Expo accepts a message can cause a duplicate when the notice is retried. Expo ticket acceptance does not guarantee device delivery. Invalid-token cleanup and receipt processing are not implemented. The JSON service account key has project access: restrict its IAM permissions, protect the Cloudflare account and revoke/rotate the key if exposed.
 
-Original checkout totals are still client-calculated, and Telegram is still sent before the Firestore order batch; see the previous order tracking setup notes. The new worker is not deployed or tested with live credentials yet.
+## Customer broadcasts
+
+In the admin profile, open **Kundevarsler**, enter a title and message, review the preview, and confirm **Send nå** or **Planlegg**. A scheduled time is entered in the admin device's time zone. The app stores it as an absolute time in Firestore so the admin can close the app after confirming.
+
+Before enabling this feature, deploy the rules and indexes from the app directory. Wait until the Firestore collection-group index on `pushTokens.token` is ready. Deploy the updated `push-worker` to the same Cloudflare Worker with its existing Google service account secret. Wrangler configures two cron triggers. If deploying through the dashboard, update the Worker code and configure both `* * * * *` for order updates and `*/2 * * * *` for broadcasts.
+
+The broadcast runs independently every two minutes. Each run handles up to 100 registered tokens and verifies the account still has the customer role. The admin page displays queue status and accepted and rejected Expo tickets. Allow extra time for larger audiences. Push receipt on the phone depends on Expo and device settings, and a worker interrupted after Expo accepts a batch can retry that batch.
