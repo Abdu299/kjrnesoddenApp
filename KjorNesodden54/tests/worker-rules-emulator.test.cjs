@@ -269,8 +269,23 @@ test('assigned worker can update all forward statuses and confirm with a custome
       createdAt: serverTimestamp(), read: false, pushState: 'pending',
     });
   }));
-  await assertSucceeds(updateDoc(ref, change('preparing')));
-  await assertSucceeds(updateDoc(ref, change('ready')));
+  for (const [stage, title] of [
+    ['preparing', 'Bestillingen tilberedes'], ['ready', 'Bestillingen er klar for henting'],
+  ]) {
+    const noticePath = `users/customer/notifications/worker-${stage}`;
+    await assertFails(fs.setDoc(doc(driver, noticePath), {
+      orderId: 'worker-progress', title, event: stage, createdAt: serverTimestamp(), read: false, pushState: 'pending',
+    }));
+    await assertSucceeds(runTransaction(driver, async tx => {
+      await tx.get(ref);
+      tx.update(ref, change(stage));
+      tx.set(doc(driver, noticePath), {
+        orderId: 'worker-progress', title, event: stage, createdAt: serverTimestamp(), read: false, pushState: 'pending',
+      });
+    }));
+    const customer = env.authenticatedContext('customer').firestore();
+    assert.equal((await getDoc(doc(customer, noticePath))).data().title, title);
+  }
   await assertSucceeds(updateDoc(ref, change('picked_up')));
   await assertSucceeds(updateDoc(ref, change('on_the_way')));
   await assertFails(updateDoc(ref, change('ready')));

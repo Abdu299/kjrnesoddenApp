@@ -267,13 +267,13 @@ service cloud.firestore {
         request.resource.data.orderId is string && request.resource.data.createdAt == request.time && request.resource.data.read == false && request.resource.data.pushState == 'pending' &&
         get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.customerId == userId &&
         (
-          (isAdmin() && request.resource.data.event in ['confirmed','cancelled','picked_up','on_the_way','delivered'] &&
+          (isAdmin() && request.resource.data.event in ['placed','confirmed','preparing','ready','picked_up','on_the_way','delivered','cancelled'] &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status != request.resource.data.event &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status == request.resource.data.event) ||
           (isActiveWorker() && request.resource.data.event == 'assigned' &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.get('assignedWorkerId', null) == null &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.assignedWorkerId == request.auth.uid) ||
-          (isActiveWorker() && request.resource.data.event in ['confirmed','picked_up','on_the_way','delivered','cancelled'] &&
+          (isActiveWorker() && request.resource.data.event in ['confirmed','preparing','ready','picked_up','on_the_way','delivered','cancelled'] &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.assignedWorkerId == request.auth.uid &&
             get(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status != request.resource.data.event &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.status == request.resource.data.event) ||
@@ -281,7 +281,10 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.feeProposal.proposedBy == request.auth.uid &&
             getAfter(/databases/$(database)/documents/orderGroups/$(request.resource.data.orderId)).data.feeProposal.proposedAt == request.time)
         ) &&
-        ((request.resource.data.event == 'confirmed' && request.resource.data.title == 'Bestillingen er bekreftet') ||
+        ((request.resource.data.event == 'placed' && request.resource.data.title == 'Bestillingen er mottatt') ||
+         (request.resource.data.event == 'preparing' && request.resource.data.title == 'Bestillingen tilberedes') ||
+         (request.resource.data.event == 'ready' && request.resource.data.title == 'Bestillingen er klar for henting') ||
+         (request.resource.data.event == 'confirmed' && request.resource.data.title == 'Bestillingen er bekreftet') ||
          (request.resource.data.event == 'cancelled' && request.resource.data.title == 'Bestillingen er kansellert') ||
          (request.resource.data.event == 'picked_up' && request.resource.data.title == 'Bestillingen er hentet') ||
          (request.resource.data.event == 'on_the_way' && request.resource.data.title == 'Bestillingen er på vei') ||

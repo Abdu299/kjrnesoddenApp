@@ -54,3 +54,24 @@ test('an admin status button cannot overwrite a newer status from another device
   await assert.rejects(updateOrderStage('order', 'picked_up', 'ready'), /Statusen er endret/);
   assert.equal(writes.length, 0);
 });
+
+
+test('admin status changes save the matching notice once for each new status', async () => {
+  let status = 'confirmed';
+  const notices = [];
+  const fs = {
+    doc: (_ref, ...path) => ({ path }), collection: (_db, ...path) => ({ path }), serverTimestamp: () => 'server-time',
+    runTransaction: async (_db, run) => run({
+      get: async () => ({ exists: () => true, data: () => ({ status, customerId: 'customer' }) }),
+      update: (_doc, changes) => { status = changes.status; },
+      set: (_doc, notice) => notices.push(notice),
+    }),
+  };
+  const { updateOrderStage } = load('../src/services/customerOrders.ts', { 'firebase/firestore': fs, './firebase': { db: {} } });
+  await updateOrderStage('order', 'preparing');
+  await updateOrderStage('order', 'ready');
+  await updateOrderStage('order', 'ready');
+  assert.deepEqual(notices.map(n => n.event), ['preparing', 'ready']);
+  assert.equal(notices[1].title, 'Bestillingen er klar for henting');
+  assert.equal(notices[1].pushState, 'pending');
+});

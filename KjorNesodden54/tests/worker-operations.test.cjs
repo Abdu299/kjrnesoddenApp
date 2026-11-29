@@ -13,7 +13,8 @@ function setup(status = 'ready') {
       finally { release(); }
     },
   };
-  const service = load('../src/services/workerService.ts', { 'firebase/app': {}, 'firebase/auth': {}, 'firebase/firestore': firestore, './firebase': { db, auth, firebaseConfig: {} } });
+  const customerOrders = load('../src/services/customerOrders.ts', { 'firebase/firestore': firestore, './firebase': { db, auth } });
+  const service = load('../src/services/workerService.ts', { 'firebase/app': {}, 'firebase/auth': {}, './customerOrders': customerOrders, 'firebase/firestore': firestore, './firebase': { db, auth, firebaseConfig: {} } });
   return { ...service, auth, read: () => order };
 }
 test('only one worker can take an order; repeating a successful claim is harmless', async () => {
